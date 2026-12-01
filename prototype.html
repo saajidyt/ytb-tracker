@@ -966,12 +966,15 @@ function editorsOf_(v) { return (v.editor ? [v.editor] : []).concat(coList_(v));
 function isPre_(s) { return PRE.indexOf(s) >= 0; }
 function stIdx_(s) { return FLOW.indexOf(s); }
 function canCreate_(me) { return isAdminT_(me.tags) || has_(me.tags, 'cm') || has_(me.tags, 'podlead'); }
+// Content managers can also fill these post-production details (1 Dec 2026)
+var CM_ALSO = ['assignedDate', 'dueDate', 'firstDraftDate', 'revisions', 'approvedDate', 'uploadedDate', 'publishedDate'];
 function canEdit_(me, v, f) {
   var t = me.tags;
   if (isAdminT_(t)) return true;
   var g = GROUP[f];
   if (g === 'pre') return has_(t, 'cm');
   if (g === 'basic') return has_(t, 'cm') || has_(t, 'podlead');
+  if (has_(t, 'cm') && CM_ALSO.indexOf(f) >= 0) return true; // 1 Dec 2026
   if (g === 'post') return has_(t, 'podlead');
   if (g === 'ed') return has_(t, 'podlead') || (has_(t, 'editor') && !!v && editorsOf_(v).indexOf(me.name) >= 0);
   return false;
@@ -987,7 +990,7 @@ function canMove_(me, v, to) {
   if (has_(t, 'podlead') && (!from || from === 'Handed over' || (!isPre_(from) && from !== CM_REVIEW)) && !isPre_(to)) return true;
   return false;
 }
-function missing_(v) {
+function missing_(v, me) {
   var m = [], i = stIdx_(v.status === 'On hold' ? 'Not started' : v.status);
   var need = function (k, l) { if (!String(v[k] === undefined || v[k] === null ? '' : v[k]).trim()) m.push(l); };
   need('title', 'Video title'); need('client', 'Channel'); need('format', 'Format'); need('cm', 'Content manager');
@@ -996,6 +999,12 @@ function missing_(v) {
   if (i >= stIdx_('Not started')) { need('editor', 'Main editor'); need('dueDate', 'Due date'); }
   if (v.status === 'Uploaded' || v.status === 'Published') need('finalLink', 'Final file (Drive) link');
   if (v.status === 'Published') need('publishedDate', 'Publish date');
+  // Content managers must also fill the pre-production dates once a video reaches that stage (1 Dec 2026)
+  if (me && has_(me.tags, 'cm')) {
+    if (i >= stIdx_('Shoot done')) need('shootDate', 'Shoot date');
+    if (i >= stIdx_('Content cut')) need('cutDate', 'Content cut date');
+    if (i >= stIdx_('Handed over')) need('handoverDate', 'Handover date');
+  }
   return m;
 }
 function cleanValue_(f, val) {
@@ -1054,7 +1063,7 @@ function addVideo_(input, sess) {
   });
   v.status = String(input.status || (has_(me.tags, 'cm') || isAdminT_(me.tags) ? 'Planned' : 'Not started'));
   if (!canMove_(me, null, v.status)) throw new Error('You can\'t add a video straight into ' + v.status + '.');
-  var miss = isAdminT_(me.tags) ? [] : missing_(v); // admins skip required fields (1 Dec 2026)
+  var miss = isAdminT_(me.tags) ? [] : missing_(v, me); // admins skip required fields (1 Dec 2026)
   if (miss.length) throw new Error('Fill in: ' + miss.join(', '));
   v.id = nextId_();
   v.stageDates = {}; v.stageDates[v.status] = today_();
@@ -1091,7 +1100,7 @@ function updateVideo_(id, changes, sess) {
   }
   if (!Object.keys(ch).length) return { ok: true, video: v, unchanged: true };
   Object.keys(ch).forEach(function (f) { v[f] = ch[f]; });
-  var miss = isAdminT_(me.tags) ? [] : missing_(v); // admins skip required fields (1 Dec 2026)
+  var miss = isAdminT_(me.tags) ? [] : missing_(v, me); // admins skip required fields (1 Dec 2026)
   if (miss.length) throw new Error('Fill in: ' + miss.join(', '));
   if (ch.status) { v.stageDates = v.stageDates || {}; v.stageDates[ch.status] = today_(); }
   v.updated = nowStamp_();
@@ -2079,11 +2088,14 @@ const GROUP = { title: "basic", client: "basic", format: "basic", priority: "bas
   cm: "pre", shootDate: "pre", cutDate: "pre", handoverDate: "pre", podLead: "pre",
   editor: "post", coEditors: "post", assignedDate: "post", approvedDate: "post", uploadedDate: "post", publishedDate: "post", qcResult: "post", qcReport: "post", delayReason: "post",
   firstDraftDate: "ed", revisions: "ed", blocker: "ed", finalLink: "ed", frameLink: "ed", comments: "ed", shift: "ed" };
+// Content managers can also fill these post-production details (1 Dec 2026)
+const CM_ALSO = ["assignedDate", "dueDate", "firstDraftDate", "revisions", "approvedDate", "uploadedDate", "publishedDate"];
 function canEdit(v, f) {
   if (isAdmin()) return true;
   const g = GROUP[f];
   if (g === "pre") return isCM();
   if (g === "basic") return isCM() || isPL();
+  if (isCM() && CM_ALSO.includes(f)) return true; // 1 Dec 2026
   if (g === "post") return isPL();
   if (g === "ed") return isPL() || (isEd() && !!v && editorsOf(v).includes(S.me.name));
   return false;
@@ -2119,6 +2131,12 @@ function missing(v) {
   if (i >= stIdx("Not started")) { need("editor", "Main editor"); need("dueDate", "Due date"); }
   if (["Uploaded", "Published"].includes(v.status)) need("finalLink", "Final file (Drive) link");
   if (v.status === "Published") need("publishedDate", "Publish date");
+  // Content managers must also fill the pre-production dates once a video reaches that stage (1 Dec 2026)
+  if (isCM()) {
+    if (i >= stIdx("Shoot done")) need("shootDate", "Shoot date");
+    if (i >= stIdx("Content cut")) need("cutDate", "Content cut date");
+    if (i >= stIdx("Handed over")) need("handoverDate", "Handover date");
+  }
   return m;
 }
 const finishedOn = v => v.uploadedDate || v.publishedDate || "";
