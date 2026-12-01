@@ -631,12 +631,11 @@
   .ev.k-cut { background: var(--cutBg); } .ev.k-appr { background: var(--apprBg); }
   .ev.k-pub { background: var(--greenBg); color: var(--green); font-weight: 600; }
   .cal-types { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0 0 12px; }
-  .ctype { display: inline-flex; align-items: center; gap: 7px; font: inherit; font-size: 12.5px; color: var(--muted); background: var(--surface); border: 1px dashed var(--line); border-radius: 999px; padding: 5px 11px; cursor: pointer; }
-  .ctype i { width: 14px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent); }
-  .ctype:not(.on) i { filter: grayscale(1); opacity: .5; }
-  .ctype .n { font-size: 11px; font-weight: 600; background: var(--surface2); border-radius: 999px; padding: 0 6px; }
-  .ctype.on { color: var(--text); border: 1px solid var(--text2); font-weight: 600; } 
-  .ctype:hover { border-color: var(--muted); }
+  .ctype { --hue: #6b7280; display: inline-flex; align-items: center; gap: 7px; font: inherit; font-size: 12.5px; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; cursor: pointer; text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+  .ctype .n { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 0 6px; background: var(--surface2); }
+  .ctype.on { text-decoration: none; font-weight: 600; border-color: transparent; background: color-mix(in srgb, var(--hue) 20%, var(--surface)); color: color-mix(in srgb, var(--hue) 72%, var(--text)); }
+  .ctype.on .n { background: color-mix(in srgb, var(--hue) 22%, var(--surface)); }
+  .ctype:hover { border-color: color-mix(in srgb, var(--hue) 55%, transparent); }
   .ctype-note { margin-left: auto; font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
   .ctype-note i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-left: 6px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent); }
   @media (max-width: 700px) { .ctype-note { margin-left: 0; width: 100%; } .ctype { padding: 5px 9px; } }
@@ -3003,8 +3002,10 @@ function renderCalendar() {
     <select class="input" id="calCh" aria-label="Channel" style="max-width:200px"><option value="">All channels</option>${chans.map(n => `<option ${n === c.ch ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
     <div class="sectsw" role="tablist" aria-label="Format">${[["all", "All"], ["long", "Long-form"], ["short", "Shorts"]].map(([k, l]) => `<button data-cf="${k}" class="${c.fmt === k ? "on" : ""}">${l}</button>`).join("")}</div></div>`;
   const sw = k => ({ due: "var(--longBg,#e0e7ff)", cut: "var(--cutBg)", appr: "var(--apprBg)", pub: "var(--greenBg)" })[k];
-  const key = `<div class="cal-types" role="group" aria-label="Show dates">${CAL_TYPES.map(([k, l, tip]) => `<button type="button" class="ctype ${c.types.includes(k) ? "on" : ""}" data-ct="${k}" aria-pressed="${c.types.includes(k)}" title="${tip}"><i style="background:${sw(k)}"></i>${l}<span class="n">${nIn(k)}</span></button>`).join("")}
-    <button type="button" class="ctype late ${c.lateOnly ? "on" : ""}" data-late="1" aria-pressed="${c.lateOnly}" title="Only overdue videos"><i style="background:var(--surface);box-shadow:inset 4px 0 0 var(--red), inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent)"></i>Overdue only<span class="n">${nLate}</span></button>
+  const PILL = { due: "#6366f1", cut: "#c026d3", appr: "#0891b2", pub: "#059669", late: "#dc2626" };
+  const pill = (k, on, attrs, label, n, tip) => `<button type="button" class="ctype ${on ? "on" : ""}" ${attrs} aria-pressed="${on}" title="${tip}" style="--hue:${PILL[k]}">${label}${n ? `<span class="n">${n}</span>` : ""}</button>`;
+  const key = `<div class="cal-types" role="group" aria-label="Show dates">${CAL_TYPES.map(([k, l, tip]) => pill(k, c.types.includes(k), `data-ct="${k}"`, l, nIn(k), tip + (c.types.includes(k) ? " · click to hide" : " · click to show"))).join("")}
+    ${pill("late", c.lateOnly, `data-late="1"`, "Overdue only", nLate, "Only videos past their due date")}
     ${c.types.length < CAL_TYPES.length || c.lateOnly ? `<button type="button" class="linkbtn" id="ctAll">Show all</button>` : ""}
     <span class="ctype-note">Due: <i style="background:var(--longBg,#e0e7ff)"></i>Long-form <i style="background:var(--shortBg,#fce7f3)"></i>Shorts</span></div>`;
   let body;
