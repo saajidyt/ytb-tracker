@@ -753,11 +753,14 @@ const GROUP = { title: "basic", client: "basic", format: "basic", priority: "bas
   cm: "pre", shootDate: "pre", cutDate: "pre", handoverDate: "pre", podLead: "pre",
   editor: "post", coEditors: "post", assignedDate: "post", approvedDate: "post", uploadedDate: "post", publishedDate: "post", qcResult: "post", qcReport: "post", delayReason: "post",
   firstDraftDate: "ed", revisions: "ed", blocker: "ed", finalLink: "ed", frameLink: "ed", comments: "ed", shift: "ed" };
+// Content managers can also fill these post-production details (1 Dec 2026)
+const CM_ALSO = ["assignedDate", "dueDate", "firstDraftDate", "revisions", "approvedDate", "uploadedDate", "publishedDate"];
 function canEdit(v, f) {
   if (isAdmin()) return true;
   const g = GROUP[f];
   if (g === "pre") return isCM();
   if (g === "basic") return isCM() || isPL();
+  if (isCM() && CM_ALSO.includes(f)) return true; // 1 Dec 2026
   if (g === "post") return isPL();
   if (g === "ed") return isPL() || (isEd() && !!v && editorsOf(v).includes(S.me.name));
   return false;
@@ -793,6 +796,12 @@ function missing(v) {
   if (i >= stIdx("Not started")) { need("editor", "Main editor"); need("dueDate", "Due date"); }
   if (["Uploaded", "Published"].includes(v.status)) need("finalLink", "Final file (Drive) link");
   if (v.status === "Published") need("publishedDate", "Publish date");
+  // Content managers must also fill the pre-production dates once a video reaches that stage (1 Dec 2026)
+  if (isCM()) {
+    if (i >= stIdx("Shoot done")) need("shootDate", "Shoot date");
+    if (i >= stIdx("Content cut")) need("cutDate", "Content cut date");
+    if (i >= stIdx("Handed over")) need("handoverDate", "Handover date");
+  }
   return m;
 }
 const finishedOn = v => v.uploadedDate || v.publishedDate || "";
