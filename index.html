@@ -591,6 +591,29 @@
   .as-chat .as-m { max-width: 75%; font-size: 13.5px; }
   .chl.big { width: 32px; height: 32px; border-radius: 8px; font-size: 12px; }
   .logo-cell { display: flex; align-items: center; gap: 8px; }
+  /* Admin overview (1 Dec 2026) */
+  .ov-kpi { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ov-kpi .bigkpi { font: inherit; color: inherit; }
+  .ov-main { flex: 2 1 620px; min-width: 0; } .ov-side { flex: 1 1 300px; min-width: 0; }
+  .ov-t td { vertical-align: middle; }
+  .ov-n { font: inherit; font-weight: 700; font-family: "Space Grotesk", sans-serif; font-size: 15px; background: none; border: 0; color: var(--text); cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+  .ov-n:hover { background: var(--surface2); text-decoration: underline; }
+  .ov-late { font: inherit; font-size: 11px; font-weight: 600; color: var(--red); background: var(--redBg); border: 0; border-radius: 999px; padding: 1px 7px; cursor: pointer; }
+  .ov-bar { display: flex; flex-direction: column; gap: 4px; width: 100%; background: none; border: 0; padding: 4px 0; cursor: pointer; font: inherit; color: var(--text2); text-align: left; }
+  .ov-bar .tr { display: flex; gap: 2px; height: 10px; border-radius: 4px; overflow: hidden; background: var(--line2); }
+  .ov-bar .tr i { display: block; min-width: 4px; }
+  .ov-bar .lb { font-size: 12px; } .ov-bar:hover .lb { text-decoration: underline; }
+  .ov-tot td { background: var(--surface2); font-weight: 600; }
+  .ov-sh { max-height: 520px; overflow-y: auto; }
+  .ov-shr { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 2px 10px; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line2); padding: 9px 14px; font: inherit; color: var(--text); cursor: pointer; }
+  .ov-shr:hover { background: var(--surface2); }
+  .ov-shr b { font-size: 12.5px; grid-row: span 2; } .ov-shr .c { font-size: 12px; color: var(--muted); }
+  .ov-shr .t { grid-column: 2; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ov-shr .s { grid-column: 2; font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; } .ov-shr .s i { width: 7px; height: 7px; border-radius: 50%; }
+  .ov-shr.past { opacity: .62; }
+  .ov-drill { margin-bottom: 18px; } .ov-drill .panel-h { display: flex; align-items: center; gap: 8px; }
+  .ov-due { min-width: 220px; }
+  @media (max-width: 700px) { .ov-old { display: none; } .ov-due { min-width: 110px; } .ov-t td:first-child { white-space: normal; } .ov-t td, .ov-t th { padding-left: 8px; padding-right: 8px; } .ov-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } .ov-shr { grid-template-columns: 80px minmax(0, 1fr); } }
 </style>
 </head>
 <body>
@@ -923,6 +946,7 @@ document.addEventListener("click", e => { if (!$("#meMenu").contains(e.target)) 
 function views() {
   const v = [["board", "Board"], ["table", "Table"], ["calendar", "Calendar"]];
   if (isAdmin() || isCM() || isPL()) v.push(["workload", "Workload"]);
+  if (isAdmin()) v.push(["overview", "Overview"]);
   if (isAdmin()) v.push(["history", "History"], ["activity", "Activity"], ["assistant", "Assistant"]);
   if (isOwner()) v.push(["people", "People"]);
   if (S.me && S.me.super) v.push(["settings", "Settings"]);
@@ -956,6 +980,7 @@ function render() {
   if (S.view === "assistant") { $("#toolbar").classList.add("hidden"); return renderAssistantPage(); }
   if (S.view === "calendar") { $("#toolbar").classList.add("hidden"); return renderCalendar(); }
   if (S.view === "workload") { $("#toolbar").classList.add("hidden"); return renderWorkload(); }
+  if (S.view === "overview") { $("#toolbar").classList.add("hidden"); return renderOverview(); }
   renderToolbar();
   if (S.view === "table") renderTable(); else renderBoard();
 }
@@ -1666,6 +1691,84 @@ function renderWorkload() {
   $("#wlPl").onchange = e => { W.pl = e.target.value; renderWorkload(); };
   document.querySelectorAll("[data-wf]").forEach(b => b.onclick = () => { W.fmt = b.dataset.wf; renderWorkload(); });
   document.querySelectorAll("[data-wv]").forEach(b => b.onclick = () => { const v = D.videos.find(x => x.id === b.dataset.wv); if (v) openVideo(v); });
+}
+
+// ---------------------------------------------------------------- Admin overview (1 Dec 2026)
+const OV_GROUPS = [["Published", ["Uploaded", "Published"], "var(--green)"], ["In review", ["Internal review", "Client review", "Approved"], "#6366f1"],
+  ["Editing", ["Not started", "Editing", "Sound design", "Revisions"], "var(--accent)"], ["Pre-production", PRE, "#94a3b8"], ["On hold", ["On hold"], "#d6d3d1"]];
+let OV_DR = {};
+function renderOverview() {
+  if (!isAdmin()) return go("board");
+  if (!S.ov) S.ov = { m: TODAY.slice(0, 7), ch: "", fmt: "all", drill: "" };
+  const O = S.ov;
+  const mk = (k, n) => { const [y, m] = k.split("-").map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+  const mName = (k, long) => new Date(k + "-01T00:00:00").toLocaleDateString("en-GB", long ? { month: "long", year: "numeric" } : { month: "short" });
+  const seen = {}, all = [];
+  D.history.forEach(h => { seen[h.id] = 1; all.push({ ...h, status: "Published", _hist: true }); });
+  D.videos.forEach(v => { if (!seen[v.id]) all.push(v); });
+  const R = all.filter(v => (!O.ch || v.client === O.ch) && (O.fmt === "all" || (O.fmt === "short") === isShort(v)));
+  const fin = v => DONE.includes(v.status) ? (v.publishedDate || v.uploadedDate || "") : "";
+  const lateFin = v => !!v.dueDate && !!fin(v) && fin(v) > v.dueDate;
+  const M = O.m, months = [mk(M, -2), mk(M, -1), M];
+  const pubIn = (L, k) => L.filter(v => fin(v).slice(0, 7) === k);
+  const dueIn = (L, k) => L.filter(v => (v.dueDate || "").slice(0, 7) === k);
+  const grp = v => OV_GROUPS.findIndex(g => g[1].includes(v.status));
+  OV_DR = {}; let dn = 0;
+  const dr = (title, L) => { const k = "d" + (dn++); OV_DR[k] = { title, L }; return k; };
+  // KPIs
+  const P = pubIn(R, M), PL = P.filter(lateFin), Du = dueIn(R, M), DuDone = Du.filter(v => DONE.includes(v.status)), DuLate = Du.filter(isOverdue);
+  const Sh = R.filter(v => (v.shootDate || "").slice(0, 7) === M).sort((a, b) => a.shootDate < b.shootDate ? -1 : 1), ShNext = Sh.filter(v => v.shootDate >= TODAY);
+  const kp = (n, l, s, c, L, t) => `<button class="bigkpi" data-dr="${dr(t, L)}"><div class="l"><span style="width:7px;height:7px;border-radius:50%;background:${c}"></span>${l}</div><div class="n">${n}</div><div class="s">${s}</div></button>`;
+  const kpis = `<div class="grid-kpi ov-kpi">
+    ${kp(P.length, "Published in " + mName(M, true).split(" ")[0], `${P.filter(v => !isShort(v)).length} long · ${P.filter(isShort).length} Shorts`, "var(--green)", P, "Published in " + mName(M, true))}
+    ${kp(P.length ? Math.round((P.length - PL.length) / P.length * 100) + "%" : "–", "On time", `${PL.length} of ${P.length} went out after the due date`, "#3b82f6", PL, "Published late in " + mName(M, true))}
+    ${kp(Du.length, "Due this month", `${DuDone.length} done · ${Du.length - DuDone.length} open${DuLate.length ? ` · <b style="color:var(--red)">${DuLate.length} overdue</b>` : ""}`, "var(--accent)", Du, "Due in " + mName(M, true))}
+    ${kp(Sh.length, "Shoots this month", M === TODAY.slice(0, 7) ? `${ShNext.length} still to come` : M > TODAY.slice(0, 7) ? "planned so far" : "done", "#db2777", Sh, "Shoots in " + mName(M, true))}</div>`;
+  // channel table
+  const chans = [...new Set(channelNames().concat(R.map(v => v.client).filter(Boolean)))].filter(c => !O.ch || c === O.ch);
+  const rowsAll = chans.map(c => { const L = R.filter(v => v.client === c); return { c, L, pubs: months.map(k => pubIn(L, k)), due: dueIn(L, M), sh: L.filter(v => (v.shootDate || "").slice(0, 7) === M).length }; });
+  const rows = rowsAll.filter(r => r.pubs.some(p => p.length) || r.due.length || r.sh).sort((a, b) => b.due.length - a.due.length || b.pubs[2].length - a.pubs[2].length || a.c.localeCompare(b.c));
+  const hidden = rowsAll.length - rows.length;
+  const num = (L, t, lateL) => L.length ? `<button class="ov-n" data-dr="${dr(t, L)}">${L.length}</button>${lateL && lateL.length ? ` <button class="ov-late" data-dr="${dr(t + " · late", lateL)}">${lateL.length} late</button>` : ""}` : `<span class="zero">–</span>`;
+  const bar = (L, c) => {
+    if (!L.length) return `<span class="zero">Nothing due</span>`;
+    const cnt = OV_GROUPS.map((g, i) => L.filter(v => grp(v) === i));
+    return `<button class="ov-bar" data-dr="${dr(c + " · due in " + mName(M, true), L)}" title="${OV_GROUPS.map((g, i) => cnt[i].length ? g[0] + ": " + cnt[i].length : "").filter(Boolean).join(" · ")}">
+      <span class="tr">${cnt.map((L2, i) => L2.length ? `<i style="flex:${L2.length};background:${OV_GROUPS[i][2]}"></i>` : "").join("")}</span>
+      <span class="lb">${cnt[0].length} of ${L.length} done${L.filter(isOverdue).length ? ` · <b style="color:var(--red)">${L.filter(isOverdue).length} overdue</b>` : ""}</span></button>`;
+  };
+  const tot = months.map(k => pubIn(R.filter(v => chans.includes(v.client)), k));
+  const table = `<div class="panel ov-main"><div class="panel-h">Channels <small>published per month, and where this month's due videos stand · click any number</small></div>
+    <div class="tbl-wrap"><table class="ov-t"><thead><tr><th style="cursor:default">Channel</th>${months.map(k => `<th class="num ${k === M ? "" : "ov-old"}" style="cursor:default">${mName(k)}${k === M ? " (this)" : ""}</th>`).join("")}<th class="ov-due" style="cursor:default">Due in ${mName(M)}</th></tr></thead>
+    <tbody>${rows.length ? rows.map(r => `<tr><td><b>${esc(r.c)}</b></td>${r.pubs.map((L, i) => `<td class="num ${i < 2 ? "ov-old" : ""}">${num(L, r.c + " · published in " + mName(months[i], true), L.filter(lateFin))}</td>`).join("")}<td>${bar(r.due, r.c)}</td></tr>`).join("")
+      : `<tr><td colspan="5" class="note" style="padding:16px">Nothing published, due or shot in this period.</td></tr>`}
+    ${rows.length > 1 ? `<tr class="ov-tot"><td>All channels</td>${tot.map((L, i) => `<td class="num ${i < 2 ? "ov-old" : ""}">${num(L, "All channels · published in " + mName(months[i], true), L.filter(lateFin))}</td>`).join("")}<td>${bar(Du.filter(v => chans.includes(v.client)), "All channels")}</td></tr>` : ""}</tbody></table></div>
+    <div class="cal-key" style="padding:0 14px 12px">${OV_GROUPS.map(g => `<span><i style="background:${g[2]}"></i>${g[0]}</span>`).join("")}${hidden ? `<span style="margin-left:auto">${hidden} channel${hidden === 1 ? "" : "s"} with nothing this period not shown</span>` : ""}</div></div>`;
+  const shoots = `<div class="panel ov-side"><div class="panel-h">Shoots in ${mName(M, true).split(" ")[0]} <small>${Sh.length} from shoot dates</small></div>
+    ${Sh.length ? `<div class="ov-sh">${Sh.map(v => `<button class="ov-shr ${v.shootDate < TODAY ? "past" : ""}" data-ov="${esc(v.id)}"><b>${new Date(v.shootDate + "T00:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}${v.shootDate === TODAY ? " · today" : ""}</b><span class="c">${esc(v.client || "")}</span><span class="t">${esc(v.title)}</span><span class="s"><i style="background:${SC[v.status] || "#999"}"></i>${esc(v.status)}</span></button>`).join("")}</div>`
+      : `<div class="pad note">No shoot dates in this month yet.</div>`}</div>`;
+  // drill list
+  const D0 = O.drill && OV_DR[O.drill];
+  const drill = D0 ? `<div class="panel ov-drill" id="ovDrill"><div class="panel-h">${esc(D0.title)} <small>${D0.L.length} video${D0.L.length === 1 ? "" : "s"}</small><span style="flex:1"></span><button class="btn small" id="ovX">Close</button></div>
+    <div class="tbl-wrap"><table><thead><tr><th style="cursor:default">Video</th><th style="cursor:default">Channel</th><th style="cursor:default">Stage</th><th style="cursor:default">Editor</th><th style="cursor:default">Due</th><th style="cursor:default">Out on</th></tr></thead><tbody>
+    ${D0.L.slice().sort((a, b) => (a.dueDate || "9") < (b.dueDate || "9") ? -1 : 1).map(v => `<tr class="click" data-ov="${esc(v.id)}"><td><b>${esc(v.title)}</b>${isShort(v) ? ` <span class="tag plain">Short</span>` : ""}</td><td>${esc(v.client || "")}</td><td><span style="display:inline-flex;align-items:center;gap:6px"><i style="width:7px;height:7px;border-radius:50%;background:${SC[v.status] || "#999"}"></i>${esc(v.status)}</span></td><td>${esc(v.editor || "–")}</td><td class="mono">${v.dueDate ? fmtDate(v.dueDate) + (isOverdue(v) ? ` <span class="tag late">late</span>` : "") : "–"}</td><td class="mono">${fin(v) ? fmtDate(fin(v)) + (lateFin(v) ? ` <span class="tag late">late</span>` : "") : "–"}</td></tr>`).join("")}</tbody></table></div></div>` : "";
+  const head = `<div class="cal-h"><h1 class="grot">${mName(M, true)}</h1>
+    <button class="btn small" id="ovPrev" aria-label="Previous month">‹</button><button class="btn small" id="ovNow">This month</button><button class="btn small" id="ovNext" aria-label="Next month">›</button>
+    <span class="note">Overview · admins only</span><span class="spacer" style="flex:1"></span>
+    <select class="input" id="ovCh" aria-label="Channel" style="max-width:200px"><option value="">All channels</option>${channelNames().map(n => `<option ${n === O.ch ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
+    <div class="sectsw" role="tablist" aria-label="Format">${[["all", "All"], ["long", "Long-form"], ["short", "Shorts"]].map(([k, l]) => `<button data-of="${k}" class="${O.fmt === k ? "on" : ""}">${l}</button>`).join("")}</div></div>`;
+  $("#view").innerHTML = head + kpis + drill + `<div class="two" style="margin-top:0">${table}${shoots}</div>`;
+  const mv = n => { O.m = mk(O.m, n); O.drill = ""; renderOverview(); };
+  $("#ovPrev").onclick = () => mv(-1); $("#ovNext").onclick = () => mv(1);
+  $("#ovNow").onclick = () => { O.m = TODAY.slice(0, 7); O.drill = ""; renderOverview(); };
+  $("#ovCh").onchange = e => { O.ch = e.target.value; O.drill = ""; renderOverview(); };
+  document.querySelectorAll("[data-of]").forEach(b => b.onclick = () => { O.fmt = b.dataset.of; O.drill = ""; renderOverview(); });
+  document.querySelectorAll("[data-dr]").forEach(b => b.onclick = () => { O.drill = b.dataset.dr; renderOverview(); const el = $("#ovDrill"); if (el) el.scrollIntoView({ behavior: "smooth", block: "nearest" }); });
+  if ($("#ovX")) $("#ovX").onclick = () => { O.drill = ""; renderOverview(); };
+  document.querySelectorAll("[data-ov]").forEach(b => b.onclick = () => {
+    const v = D.videos.find(x => x.id === b.dataset.ov);
+    if (v) openVideo(v); else toast("Already published. Its full record is on the History page.");
+  });
 }
 
 let toastTimer;
