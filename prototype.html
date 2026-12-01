@@ -784,9 +784,6 @@ function doPost(e) {
       case 'logout':   endSession_(sess.email, sess.sid); return json_({ ok: true });
       // ---- Alerts ----
       case 'inboxSeen':  props_().setProperty('SEEN_' + sess.email, String(Date.now())); return json_({ ok: true, seen: Date.now() });
-      case 'alertPrefs': if (req.email === false) props_().setProperty('NOALERT_' + sess.email, '1'); else props_().deleteProperty('NOALERT_' + sess.email); return json_({ ok: true, emailAlerts: req.email !== false });
-      case 'testDigest': requireOwner_(sess); return json_({ ok: true, sent: digest_(sess.name) });
-      case 'setEmailAlerts': requireSuper_(sess); props_().setProperty('EMAIL_ALERTS', req.on ? 'on' : 'off'); log_(sess.name, 'Website', '', '', 'Settings: email alerts ' + (req.on ? 'on' : 'off') + ' for everyone'); return json_({ ok: true });
       // ---- Signed-in devices ----
       case 'mySessions':   return json_({ ok: true, sessions: listSessions_(sess.email).map(function (x) { return { id: x.id, dev: x.dev, created: x.c, last: x.l, current: x.id === sess.sid }; }) });
       case 'endSession':   endSession_(sess.email, String(req.id || '')); return json_({ ok: true });
@@ -908,8 +905,7 @@ function dataFor_(sess) {
     history: admin ? d.history : [],
     people: (function () { var own = owner ? ownPwSet_() : {}; if (owner) { var us = getUsers_(); Object.keys(us).forEach(function (k) { if (us[k].email) own[String(us[k].email).toLowerCase()] = true; }); } return getPeople_().map(function (p) { return owner ? { name: p.name, email: p.email, tags: p.tags, ownPw: !!(p.email && own[p.email]) } : { name: p.name, tags: p.tags }; }); })(),
     lists: d.lists, logos: getLogos_(),
-    inbox: inboxFor_(me.name), inboxSeen: Number(props_().getProperty('SEEN_' + me.email) || 0),
-    emailAlerts: props_().getProperty('NOALERT_' + me.email) !== '1', emailAlertsAll: props_().getProperty('EMAIL_ALERTS') !== 'off' };
+    inbox: inboxFor_(me.name), inboxSeen: Number(props_().getProperty('SEEN_' + me.email) || 0) };
 }
 function listsOut_() {
   var l = getLists_();
@@ -1609,9 +1605,9 @@ function renameFootageCut() {
 
 // ---------------------------------------------------------------------
 // Signed-in devices. Each sign-in is a session kept per email (SESS_<email>).
-// A login ends after 7 days without use or 30 days in total, or when signed out.
+// A login ends after 15 days without use or 30 days in total, or when signed out.
 // ---------------------------------------------------------------------
-var SESSION_IDLE_MS = 7 * 864e5, SESSION_MAX_MS = 30 * 864e5;
+var SESSION_IDLE_MS = 15 * 864e5, SESSION_MAX_MS = 30 * 864e5;
 function listSessions_(email) { try { return JSON.parse(props_().getProperty('SESS_' + email) || '[]'); } catch (e) { return []; } }
 function saveSessions_(email, list) { if (list.length) props_().setProperty('SESS_' + email, JSON.stringify(list)); else props_().deleteProperty('SESS_' + email); }
 function newSession_(email, dev) {
@@ -1637,7 +1633,7 @@ function endSession_(email, id) {
 }
 
 // ---------------------------------------------------------------------
-// Alerts: a note in the person's bell, plus an email (unless they or the owner turned emails off).
+// Alerts: a note in the person's bell inside the tracker (no emails).
 // ---------------------------------------------------------------------
 var INBOX_HEADERS = ['Time', 'To', 'Video ID', 'Video', 'Kind', 'Message', 'By'];
 function inboxSheet_() {
@@ -1671,14 +1667,6 @@ function notify_(to, v, kind, text, by, subject) {
     var n = sh.getLastRow(); if (n > 3200) sh.deleteRows(2, n - 3000);
     CacheService.getScriptCache().remove('INBOX');
   } catch (e) {}
-  if (props_().getProperty('EMAIL_ALERTS') === 'off') return;
-  var p = getPeople_().filter(function (x) { return x.name === to; })[0];
-  if (!p || !p.email || props_().getProperty('NOALERT_' + p.email) === '1') return;
-  try {
-    MailApp.sendEmail({ to: p.email, name: 'YT4B Pipeline Tracker', subject: subject || text,
-      body: 'Hi ' + to.split(' ')[0] + ',\n\n' + text + (v.client ? '\nChannel: ' + v.client : '') + (v.dueDate ? '\nDue: ' + v.dueDate : '') +
-        '\n\nOpen the tracker: https://tracker.ytforbrands.com\n\nTo stop these emails, open the menu under your initials and turn off email alerts.' });
-  } catch (e) {}
 }
 function alertsFor_(before, v, by) {
   var was = before || {};
@@ -1691,35 +1679,6 @@ function alertsFor_(before, v, by) {
   if (v.status === 'Approved') notify_(v.editor, v, 'approved', t + ' was approved. Nice work.', by, 'Approved: ' + v.title);
 }
 
-// The 9 AM summary for pod leads. setupDailySummary() turns it on (run once from the editor).
-function dailyDigest() { return digest_(''); }   // run by the 9 AM trigger
-function digest_(onlyTo) {
-  if (props_().getProperty('EMAIL_ALERTS') === 'off' && !onlyTo) return 0;
-  var today = today_(), vids = getVideos_(), sent = 0;
-  var open = vids.filter(function (v) { return POST.indexOf(v.status) >= 0 && ['Uploaded', 'Published', 'On hold'].indexOf(v.status) < 0; });
-  getPeople_().forEach(function (p) {
-    if (onlyTo ? p.name !== onlyTo : (p.tags.indexOf('podlead') < 0 || !p.email || props_().getProperty('NOALERT_' + p.email) === '1')) return;
-    if (!p.email) return;
-    var mine = onlyTo ? open : open.filter(function (v) { return v.podLead === p.name; });
-    var late = mine.filter(function (v) { return v.dueDate && v.dueDate < today; });
-    var dueToday = mine.filter(function (v) { return v.dueDate === today; });
-    var review = mine.filter(function (v) { return v.status === 'Internal review' || v.status === 'Client review'; });
-    if (!late.length && !dueToday.length && !review.length && !onlyTo) return;
-    var line = function (v) { return '- ' + v.title + ' (' + (v.editor || 'no editor') + ', ' + v.status + (v.dueDate ? ', due ' + v.dueDate : '') + ')'; };
-    var body = 'Hi ' + p.name.split(' ')[0] + ',\n\nYour pod today (' + today + '):\n\n' +
-      'Overdue: ' + late.length + '\n' + late.map(line).join('\n') + (late.length ? '\n' : '') +
-      '\nDue today: ' + dueToday.length + '\n' + dueToday.map(line).join('\n') + (dueToday.length ? '\n' : '') +
-      '\nIn review: ' + review.length + '\n' + review.map(line).join('\n') +
-      '\n\nOpen the tracker: https://tracker.ytforbrands.com';
-    try { MailApp.sendEmail({ to: p.email, name: 'YT4B Pipeline Tracker', subject: 'Your pod today: ' + late.length + ' overdue, ' + dueToday.length + ' due today', body: body }); sent++; } catch (e) {}
-  });
-  return sent;
-}
-function setupDailySummary() {
-  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'dailyDigest') ScriptApp.deleteTrigger(t); });
-  ScriptApp.newTrigger('dailyDigest').timeBased().atHour(9).everyDays(1).inTimezone('Asia/Kolkata').create();
-  Logger.log('Daily summary will be emailed to pod leads at about 9 AM every day.');
-}
 function qcKey_() {
   var k = props_().getProperty('QC_KEY');
   if (!k) { k = 'qc-' + Utilities.getUuid().replace(/-/g, '').slice(0, 20); props_().setProperty('QC_KEY', k); }
@@ -2219,7 +2178,7 @@ async function api(action, payload = {}) {
 function applyData(d) {
   D = { people: d.people || [], videos: d.videos || [], history: d.history || [] };
   S.me = d.me || S.me; S.lists = d.lists || S.lists; S.logos = d.logos || S.logos || {};
-  if (d.inbox) { S.inbox = d.inbox; S.inboxSeen = d.inboxSeen || 0; S.emailAlerts = d.emailAlerts !== false; S.emailAlertsAll = d.emailAlertsAll !== false; }
+  if (d.inbox) { S.inbox = d.inbox; S.inboxSeen = d.inboxSeen || 0; }
 }
 function cacheNow() { try { store.set("ytb_demo_cache", JSON.stringify({ people: D.people, videos: D.videos, history: D.history, me: S.me, lists: S.lists, logos: S.logos })); } catch (e) {} }
 async function load(silent) {
@@ -2298,9 +2257,8 @@ function renderHeader() {
   $("#nav").querySelectorAll("button").forEach(b => b.onclick = () => go(b.dataset.v));
   $("#meAv").textContent = initials(S.me.name);
   $("#meMenu").innerHTML = `<div class="who"><b>${esc(S.me.name)}</b><div class="note" style="margin-top:2px">${esc(S.me.email)}</div><div class="pls" style="margin-top:6px">${S.me.tags.map(pill).join("")}</div></div>
-    <button id="mAlerts">Email alerts: ${S.emailAlerts === false ? "Off" : "On"}</button><button id="mDev">Signed-in devices</button>
+    <button id="mDev">Signed-in devices</button>
     <button id="mPw">${S.me.ownPw ? "Change my password" : "Set my own password"}</button><button id="mOut">Sign out</button>`;
-  $("#mAlerts").onclick = async () => { const on = S.emailAlerts === false; try { await api("alertPrefs", { email: on }); S.emailAlerts = on; toast(on ? "Email alerts turned on" : "Email alerts turned off. You'll still see them in the bell."); renderHeader(); } catch (e) { toast(e.message, true); } };
   $("#mDev").onclick = () => { $("#meMenu").classList.add("hidden"); openDevices(); };
   renderBell(!$("#bellMenu").classList.contains("hidden"));
   $("#mPw").onclick = () => { $("#meMenu").classList.add("hidden"); S.me.account ? openChangePw() : openOwnPw(S.me.email, false); };
@@ -2907,7 +2865,7 @@ function renderBell(open) {
   $("#bellN").textContent = unread > 9 ? "9+" : unread; $("#bellN").classList.toggle("hidden", !unread);
   $("#bellBtn").setAttribute("aria-label", unread ? `Alerts, ${unread} new` : "Alerts");
   if (!open) return;
-  $("#bellMenu").innerHTML = `<div class="bh"><span>Alerts</span><span class="note">${S.emailAlerts === false ? "Email alerts off" : "Also sent to your email"}</span></div>` +
+  $("#bellMenu").innerHTML = `<div class="bh"><span>Alerts</span><span class="note">Newest first</span></div>` +
     (items.length ? items.map((x, i) => { const k = BELL_KIND[x.kind] || ["•", "var(--surface2)", "var(--text)"];
       return `<button class="bi ${x.t > seen ? "new" : ""}" data-bi="${i}"><span class="bk" style="background:${k[1]};color:${k[2]}" aria-hidden="true">${k[0]}</span><span><div class="bt">${esc(x.text)}</div><div class="bm">${ago(x.t)}${x.by ? " · " + esc(x.by) : ""}</div></span></button>`; }).join("")
       : `<div class="pad note" style="padding:22px 14px">Nothing yet. You'll see a note here when a video is assigned to you, handed over, sent back or ready for review.</div>`);
@@ -2935,7 +2893,7 @@ async function openDevices() {
   const root = document.createElement("div");
   root.innerHTML = `<div class="backdrop"><div class="modal sm" role="dialog" aria-label="Signed-in devices"><div class="modal-h"><h3>Signed-in devices</h3><button class="x" aria-label="Close">×</button></div>
     <div class="tm-body" id="devBody"><div class="loading" style="padding:30px">Loading…</div></div>
-    <div class="modal-f"><span class="note" style="flex:1">You're signed out after 7 days of not using the tracker, and after 30 days in any case.</span><button class="btn" data-c>Close</button></div></div></div>`;
+    <div class="modal-f"><span class="note" style="flex:1">You're signed out after 15 days of not using the tracker, and after 30 days in any case.</span><button class="btn" data-c>Close</button></div></div></div>`;
   document.body.appendChild(root);
   const close = () => root.remove(); root.querySelector(".x").onclick = close; root.querySelector("[data-c]").onclick = close;
   const draw = async () => {
@@ -3084,11 +3042,7 @@ function renderSettings() {
         </div>
         <div class="panel-h" style="border-top:1px solid var(--line)">Security</div>
         <div class="pad stack"><div class="note">Signs out everyone who is signed in right now, including you.</div>
-          <div class="row-form"><button class="btn danger" id="signOutAll">Sign everyone out</button></div></div>
-        <div class="panel-h" style="border-top:1px solid var(--line)">Email alerts</div>
-        <div class="pad stack"><label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="alertsAll" ${S.emailAlertsAll === false ? "" : "checked"}> Send alert emails and the 9 AM pod lead summary</label>
-          <div class="note">The bell in the tracker always works. Each person can also turn their own emails off from their menu.</div>
-          <div class="row-form"><button class="btn" id="testDigest">Email me a sample morning summary</button></div></div></div>
+          <div class="row-form"><button class="btn danger" id="signOutAll">Sign everyone out</button></div></div></div>
 
       <div class="panel full"><div class="panel-h">Channels &amp; formats <small>the Channel dropdown, which formats each channel makes, and its logo</small></div>
         <div class="tbl-wrap"><table><thead><tr><th style="cursor:default">Channel</th><th style="cursor:default">Logo</th>${formats.map(f => `<th style="cursor:default">${esc(f)}</th>`).join("")}<th style="cursor:default"></th></tr></thead><tbody>
@@ -3128,8 +3082,6 @@ function renderSettings() {
     if (!b.classList.contains("confirm")) { b.classList.add("confirm"); b.textContent = "Click again to replace the key"; return; }
     try { const r = await api("rotateQcKey"); st.qcKey = r.qcKey; toast("New QC key made"); redraw(); } catch (err) { toast(err.message, true); }
   };
-  $("#alertsAll").onchange = async e => { try { await api("setEmailAlerts", { on: e.target.checked }); S.emailAlertsAll = e.target.checked; toast(e.target.checked ? "Alert emails are on" : "Alert emails are off for everyone"); } catch (err) { toast(err.message, true); e.target.checked = !e.target.checked; } };
-  $("#testDigest").onclick = async () => { try { const r = await api("testDigest"); toast(r.sent ? "Sent. Check your inbox." : "No email address on your People row."); } catch (e) { toast(e.message, true); } };
   $("#signOutAll").onclick = async () => {
     const b = $("#signOutAll");
     if (!b.classList.contains("confirm")) { b.classList.add("confirm"); b.textContent = "Click again: sign everyone out"; return; }
