@@ -1694,6 +1694,7 @@ function notify_(to, v, kind, text, by, subject) {
 function alertsFor_(before, v, by) {
   var was = before || {};
   var t = '"' + v.title + '"';
+  if (v.cm && v.cm !== was.cm) notify_(v.cm, v, 'assigned', by + ' gave you ' + t + (v.client ? ' (' + v.client + ')' : '') + ' as content manager' + (v.shootDate ? '. Shoot ' + v.shootDate + '.' : '.'), by, 'New video for you: ' + v.title); // 1 Dec 2026
   if (v.editor && v.editor !== was.editor) notify_(v.editor, v, 'assigned', 'You were assigned ' + t + (v.client ? ' (' + v.client + ')' : '') + (v.dueDate ? '. Due ' + v.dueDate + '.' : '.'), by, 'New video for you: ' + v.title);
   if (v.status === was.status) return;
   if (v.status === 'Revisions') notify_(v.editor, v, 'revisions', t + ' was sent back for revisions by ' + by + '.' + (v.blocker ? ' Note: ' + v.blocker : ''), by, 'Revisions needed: ' + v.title);
