@@ -1013,7 +1013,7 @@ function addVideo_(input, sess) {
   });
   v.status = String(input.status || (has_(me.tags, 'cm') || isAdminT_(me.tags) ? 'Planned' : 'Not started'));
   if (!canMove_(me, null, v.status)) throw new Error('You can\'t add a video straight into ' + v.status + '.');
-  var miss = missing_(v);
+  var miss = isAdminT_(me.tags) ? [] : missing_(v); // admins skip required fields (1 Dec 2026)
   if (miss.length) throw new Error('Fill in: ' + miss.join(', '));
   v.id = nextId_();
   v.stageDates = {}; v.stageDates[v.status] = today_();
@@ -1050,7 +1050,7 @@ function updateVideo_(id, changes, sess) {
   }
   if (!Object.keys(ch).length) return { ok: true, video: v, unchanged: true };
   Object.keys(ch).forEach(function (f) { v[f] = ch[f]; });
-  var miss = missing_(v);
+  var miss = isAdminT_(me.tags) ? [] : missing_(v); // admins skip required fields (1 Dec 2026)
   if (miss.length) throw new Error('Fill in: ' + miss.join(', '));
   if (ch.status) { v.stageDates = v.stageDates || {}; v.stageDates[ch.status] = today_(); }
   v.updated = nowStamp_();
@@ -2068,6 +2068,7 @@ function whyCantMove() {
 
 // required fields at each stage (only the ones this person can fill block saving)
 function missing(v) {
+  if (isAdmin()) return []; // admins skip required fields (1 Dec 2026)
   const m = []; const i = stIdx(v.status === "On hold" ? "Not started" : v.status);
   const need = (k, l) => { if (!String(v[k] ?? "").trim()) m.push([k, l]); };
   need("title", "Video title"); need("client", "Channel"); need("format", "Format"); need("cm", "Content manager");
@@ -2414,7 +2415,7 @@ function moveTo(v, to) {
   });
 }
 function askDelayIfNeeded(next, done) {
-  if (!isLate(next) || next.delayReason || !canEdit(next, "delayReason")) return done("");
+  if (isAdmin() || !isLate(next) || next.delayReason || !canEdit(next, "delayReason")) return done("");
   const daysLate = isOverdue(next) ? dayDiff(next.dueDate, TODAY) : dayDiff(next.dueDate, finishedOn(next));
   let sel = "";
   const root = document.createElement("div");

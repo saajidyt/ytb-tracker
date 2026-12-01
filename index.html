@@ -743,6 +743,7 @@ function whyCantMove() {
 
 // required fields at each stage (only the ones this person can fill block saving)
 function missing(v) {
+  if (isAdmin()) return []; // admins skip required fields (1 Dec 2026)
   const m = []; const i = stIdx(v.status === "On hold" ? "Not started" : v.status);
   const need = (k, l) => { if (!String(v[k] ?? "").trim()) m.push([k, l]); };
   need("title", "Video title"); need("client", "Channel"); need("format", "Format"); need("cm", "Content manager");
@@ -1088,7 +1089,7 @@ function moveTo(v, to) {
   });
 }
 function askDelayIfNeeded(next, done) {
-  if (!isLate(next) || next.delayReason || !canEdit(next, "delayReason")) return done("");
+  if (isAdmin() || !isLate(next) || next.delayReason || !canEdit(next, "delayReason")) return done("");
   const daysLate = isOverdue(next) ? dayDiff(next.dueDate, TODAY) : dayDiff(next.dueDate, finishedOn(next));
   let sel = "";
   const root = document.createElement("div");
