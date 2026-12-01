@@ -626,6 +626,20 @@
   .ov-drill { margin-bottom: 18px; } .ov-drill .panel-h { display: flex; align-items: center; gap: 8px; }
   .ov-due { min-width: 220px; }
   @media (max-width: 700px) { .ov-old { display: none; } .ov-due { min-width: 110px; } .ov-t td:first-child { white-space: normal; } .ov-t td, .ov-t th { padding-left: 8px; padding-right: 8px; } .ov-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } .ov-shr { grid-template-columns: 80px minmax(0, 1fr); } }
+  /* Calendar date-type filters (1 Dec 2026) */
+  :root { --cutBg: color-mix(in srgb, #c026d3 15%, var(--surface)); --apprBg: color-mix(in srgb, #0891b2 16%, var(--surface)); }
+  .ev.k-cut { background: var(--cutBg); } .ev.k-appr { background: var(--apprBg); }
+  .ev.k-pub { background: var(--greenBg); color: var(--green); font-weight: 600; }
+  .cal-types { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0 0 12px; }
+  .ctype { display: inline-flex; align-items: center; gap: 7px; font: inherit; font-size: 12.5px; color: var(--muted); background: var(--surface); border: 1px dashed var(--line); border-radius: 999px; padding: 5px 11px; cursor: pointer; }
+  .ctype i { width: 14px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent); }
+  .ctype:not(.on) i { filter: grayscale(1); opacity: .5; }
+  .ctype .n { font-size: 11px; font-weight: 600; background: var(--surface2); border-radius: 999px; padding: 0 6px; }
+  .ctype.on { color: var(--text); border: 1px solid var(--text2); font-weight: 600; } 
+  .ctype:hover { border-color: var(--muted); }
+  .ctype-note { margin-left: auto; font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
+  .ctype-note i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-left: 6px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent); }
+  @media (max-width: 700px) { .ctype-note { margin-left: 0; width: 100%; } .ctype { padding: 5px 9px; } }
 </style>
 </head>
 <body>
@@ -2936,25 +2950,43 @@ async function openDevices() {
 }
 
 // ---------------------------------------------------------------- Calendar (27 Nov 2026)
+// Date types on the calendar (1 Dec 2026): each can be switched on and off
+const CAL_TYPES = [["due", "Due", "Videos still to be delivered, by due date"], ["cut", "Content cut", "Content cut date"], ["appr", "Approved", "Approved date"], ["pub", "Published / uploaded", "Published or uploaded date"]];
+const calType = e => e.kind === "up" ? "pub" : e.kind;
+const CAL_ICON = { cut: "✂ ", appr: "✓ ", pub: "▶ ", up: "▶ ", due: "" };
+const CAL_WORD = { due: "due", cut: "content cut", appr: "approved", pub: "published", up: "uploaded" };
 function calEvents() {
   const ev = [], c = S.cal;
   const fmtOk = v => c.fmt === "all" || (c.fmt === "short") === isShort(v);
   D.videos.filter(canSeeVideo).forEach(v => {
     if (c.ch && v.client !== c.ch) return; if (!fmtOk(v)) return;
     if (v.dueDate && !isDone(v)) ev.push({ d: v.dueDate, v, kind: "due", late: v.dueDate < TODAY });
+    if (v.cutDate) ev.push({ d: v.cutDate, v, kind: "cut" });
+    if (v.approvedDate) ev.push({ d: v.approvedDate, v, kind: "appr" });
     if (v.publishedDate) ev.push({ d: v.publishedDate, v, kind: "pub" });
     else if (v.status === "Uploaded" && v.uploadedDate) ev.push({ d: v.uploadedDate, v, kind: "up" });
   });
-  (D.history || []).forEach(h => { if (!h.publishedDate) return; if (c.ch && h.client !== c.ch) return; if (!fmtOk(h)) return; ev.push({ d: h.publishedDate, v: h, kind: "pub", hist: true }); });
+  (D.history || []).forEach(h => { if (c.ch && h.client !== c.ch) return; if (!fmtOk(h)) return;
+    if (h.cutDate) ev.push({ d: h.cutDate, v: h, kind: "cut", hist: true });
+    if (h.approvedDate) ev.push({ d: h.approvedDate, v: h, kind: "appr", hist: true });
+    if (h.publishedDate) ev.push({ d: h.publishedDate, v: h, kind: "pub", hist: true }); });
   return ev;
 }
 function renderCalendar() {
   if (!S.cal) { const t = new Date(TODAY + "T00:00:00"); S.cal = { y: t.getFullYear(), m: t.getMonth(), ch: "", fmt: "all" }; }
+  if (!S.cal.types) { let saved = null; try { saved = JSON.parse(store.get("ytb_caltypes") || "null"); } catch (e) {} S.cal.types = Array.isArray(saved) && saved.length ? saved : CAL_TYPES.map(t => t[0]); S.cal.lateOnly = false; }
   const c = S.cal, first = new Date(c.y, c.m, 1), start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
   const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const by = {}; calEvents().forEach(e => (by[e.d] = by[e.d] || []).push(e));
-  Object.values(by).forEach(L => L.sort((a, b) => (a.kind === "due" ? 0 : 1) - (b.kind === "due" ? 0 : 1)));
-  const evHtml = (e, i) => `<button class="ev ${isShort(e.v) ? "short" : ""} ${e.kind !== "due" ? "pub" : ""} ${e.late ? "late" : ""}" data-ev="${esc(e.v.id)}" data-hist="${e.hist ? 1 : ""}" title="${esc(e.v.title)} · ${esc(e.v.client || "")} · ${e.kind === "due" ? "due" + (e.late ? " (overdue)" : "") : e.kind === "up" ? "uploaded" : "published"}">${e.kind !== "due" ? "▶ " : ""}${esc(e.v.title)}</button>`;
+  const allEv = calEvents(), ym = iso(first).slice(0, 7);
+  const shown = allEv.filter(e => c.types.includes(calType(e)) && (!c.lateOnly || e.late));
+  const by = {}; shown.forEach(e => (by[e.d] = by[e.d] || []).push(e));
+  const ORD = { due: 0, cut: 1, appr: 2, pub: 3 };
+  Object.values(by).forEach(L => L.sort((a, b) => ORD[calType(a)] - ORD[calType(b)]));
+  const nIn = k => allEv.filter(e => calType(e) === k && e.d.slice(0, 7) === ym).length;
+  const gEnd = new Date(start); gEnd.setDate(start.getDate() + 41);
+  const inView = d => window.innerWidth <= 700 ? d.slice(0, 7) === ym : d >= iso(start) && d <= iso(gEnd);
+  const nLate = allEv.filter(e => e.late && inView(e.d)).length;
+  const evHtml = (e, i) => `<button class="ev ${calType(e) === "due" ? (isShort(e.v) ? "short" : "") : "k-" + calType(e)} ${e.late ? "late" : ""}" data-ev="${esc(e.v.id)}" data-hist="${e.hist ? 1 : ""}" title="${esc(e.v.title)} · ${esc(e.v.client || "")} · ${CAL_WORD[e.kind]}${e.late ? " (overdue)" : ""}">${CAL_ICON[e.kind]}${esc(e.v.title)}</button>`;
   const monthName = first.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
   const chans = channelNames();
   const head = `<div class="cal-h"><h1 class="grot">${monthName}</h1>
@@ -2962,11 +2994,15 @@ function renderCalendar() {
     <span class="spacer" style="flex:1"></span>
     <select class="input" id="calCh" aria-label="Channel" style="max-width:200px"><option value="">All channels</option>${chans.map(n => `<option ${n === c.ch ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
     <div class="sectsw" role="tablist" aria-label="Format">${[["all", "All"], ["long", "Long-form"], ["short", "Shorts"]].map(([k, l]) => `<button data-cf="${k}" class="${c.fmt === k ? "on" : ""}">${l}</button>`).join("")}</div></div>`;
-  const key = `<div class="cal-key"><span><i style="background:var(--longBg,#e0e7ff)"></i>Long-form due</span><span><i style="background:var(--shortBg,#fce7f3)"></i>Shorts due</span><span><i style="background:var(--greenBg)"></i>Published / uploaded</span><span><i style="background:var(--surface);box-shadow:inset 3px 0 0 var(--red)"></i>Overdue</span></div>`;
+  const sw = k => ({ due: "var(--longBg,#e0e7ff)", cut: "var(--cutBg)", appr: "var(--apprBg)", pub: "var(--greenBg)" })[k];
+  const key = `<div class="cal-types" role="group" aria-label="Show dates">${CAL_TYPES.map(([k, l, tip]) => `<button type="button" class="ctype ${c.types.includes(k) ? "on" : ""}" data-ct="${k}" aria-pressed="${c.types.includes(k)}" title="${tip}"><i style="background:${sw(k)}"></i>${l}<span class="n">${nIn(k)}</span></button>`).join("")}
+    <button type="button" class="ctype late ${c.lateOnly ? "on" : ""}" data-late="1" aria-pressed="${c.lateOnly}" title="Only overdue videos"><i style="background:var(--surface);box-shadow:inset 4px 0 0 var(--red), inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent)"></i>Overdue only<span class="n">${nLate}</span></button>
+    ${c.types.length < CAL_TYPES.length || c.lateOnly ? `<button type="button" class="linkbtn" id="ctAll">Show all</button>` : ""}
+    <span class="ctype-note">Due: <i style="background:var(--longBg,#e0e7ff)"></i>Long-form <i style="background:var(--shortBg,#fce7f3)"></i>Shorts</span></div>`;
   let body;
   if (window.innerWidth <= 700) {
     const days = Object.keys(by).filter(d => d.slice(0, 7) === iso(first).slice(0, 7)).sort();
-    body = `<div class="panel agenda">${days.length ? days.map(d => `<div class="ad"><b>${new Date(d + "T00:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}${d === TODAY ? " · today" : ""}</b>${by[d].map(evHtml).join("")}</div>`).join("") : `<div class="pad note">Nothing due or published this month.</div>`}</div>`;
+    body = `<div class="panel agenda">${days.length ? days.map(d => `<div class="ad"><b>${new Date(d + "T00:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}${d === TODAY ? " · today" : ""}</b>${by[d].map(evHtml).join("")}</div>`).join("") : `<div class="pad note">Nothing for the dates you picked this month.</div>`}</div>`;
   } else {
     let cells = "";
     for (let i = 0; i < 42; i++) {
@@ -2976,12 +3012,16 @@ function renderCalendar() {
     }
     body = `<div class="cal">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(d => `<div class="dh">${d}</div>`).join("")}${cells}</div>`;
   }
-  $("#view").innerHTML = head + body + key;
+  $("#view").innerHTML = head + key + body;
   const move = n => { const d = new Date(c.y, c.m + n, 1); c.y = d.getFullYear(); c.m = d.getMonth(); renderCalendar(); };
   $("#calPrev").onclick = () => move(-1); $("#calNext").onclick = () => move(1);
   $("#calToday").onclick = () => { const t = new Date(TODAY + "T00:00:00"); c.y = t.getFullYear(); c.m = t.getMonth(); renderCalendar(); };
   $("#calCh").onchange = e => { c.ch = e.target.value; renderCalendar(); };
   document.querySelectorAll("[data-cf]").forEach(b => b.onclick = () => { c.fmt = b.dataset.cf; renderCalendar(); });
+  const saveTypes = () => { try { store.set("ytb_caltypes", JSON.stringify(c.types)); } catch (e) {} };
+  document.querySelectorAll("[data-ct]").forEach(b => b.onclick = () => { const k = b.dataset.ct; if (c.types.includes(k) && c.types.length === 1) return toast("Keep at least one type of date on"); c.types = c.types.includes(k) ? c.types.filter(x => x !== k) : c.types.concat(k); if (k === "due" && !c.types.includes("due")) c.lateOnly = false; saveTypes(); renderCalendar(); });
+  document.querySelectorAll("[data-late]").forEach(b => b.onclick = () => { c.lateOnly = !c.lateOnly; if (c.lateOnly && !c.types.includes("due")) c.types = c.types.concat("due"); saveTypes(); renderCalendar(); });
+  if ($("#ctAll")) $("#ctAll").onclick = () => { c.types = CAL_TYPES.map(t => t[0]); c.lateOnly = false; saveTypes(); renderCalendar(); };
   document.querySelectorAll("[data-ev]").forEach(b => b.onclick = () => {
     const v = D.videos.find(x => x.id === b.dataset.ev);
     if (v) openVideo(v); else toast("Published: " + b.title.split(" · ")[0] + ". Its full record is on the History page.");
