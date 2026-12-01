@@ -640,6 +640,11 @@
   .ctype-note { margin-left: auto; font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
   .ctype-note i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-left: 6px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent); }
   @media (max-width: 700px) { .ctype-note { margin-left: 0; width: 100%; } .ctype { padding: 5px 9px; } }
+  .ev.has-late { display: flex; align-items: center; gap: 5px; }
+  .ev.has-late .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .lateb { flex: none; font-size: 10.5px; font-weight: 700; color: var(--surface); background: var(--red); border-radius: 999px; padding: 0 6px; line-height: 16px; }
+  .lateb.was { background: transparent; color: var(--red); border: 1px solid color-mix(in srgb, var(--red) 45%, transparent); font-weight: 600; }
+  .agenda .ad .ev.has-late .t { white-space: normal; }
 </style>
 </head>
 <body>
@@ -2986,7 +2991,10 @@ function renderCalendar() {
   const gEnd = new Date(start); gEnd.setDate(start.getDate() + 41);
   const inView = d => window.innerWidth <= 700 ? d.slice(0, 7) === ym : d >= iso(start) && d <= iso(gEnd);
   const nLate = allEv.filter(e => e.late && inView(e.d)).length;
-  const evHtml = (e, i) => `<button class="ev ${calType(e) === "due" ? (isShort(e.v) ? "short" : "") : "k-" + calType(e)} ${e.late ? "late" : ""}" data-ev="${esc(e.v.id)}" data-hist="${e.hist ? 1 : ""}" title="${esc(e.v.title)} · ${esc(e.v.client || "")} · ${CAL_WORD[e.kind]}${e.late ? " (overdue)" : ""}">${CAL_ICON[e.kind]}${esc(e.v.title)}</button>`;
+  // Days late (1 Dec 2026): open videos past their due date, and videos that went out after it
+  const lateDays = e => e.kind === "due" ? (e.late ? dayDiff(e.v.dueDate, TODAY) : 0) : (calType(e) === "pub" && e.v.dueDate && e.d > e.v.dueDate ? dayDiff(e.v.dueDate, e.d) : 0);
+  const evHtml = (e, i) => { const L = lateDays(e);
+    return `<button class="ev ${calType(e) === "due" ? (isShort(e.v) ? "short" : "") : "k-" + calType(e)} ${e.late ? "late" : ""} ${L ? "has-late" : ""}" data-ev="${esc(e.v.id)}" data-hist="${e.hist ? 1 : ""}" title="${esc(e.v.title)} · ${esc(e.v.client || "")} · ${CAL_WORD[e.kind]}${L ? (e.kind === "due" ? ` · overdue by ${plural(L, "day")} (due ${fmtDate(e.v.dueDate)})` : ` · ${plural(L, "day")} after the due date (${fmtDate(e.v.dueDate)})`) : ""}"><span class="t">${CAL_ICON[e.kind]}${esc(e.v.title)}</span>${L ? `<span class="lateb ${e.kind === "due" ? "" : "was"}">${L}d late</span>` : ""}</button>`; };
   const monthName = first.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
   const chans = channelNames();
   const head = `<div class="cal-h"><h1 class="grot">${monthName}</h1>
