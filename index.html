@@ -624,6 +624,7 @@
   .ctype.on { text-decoration: none; font-weight: 600; border-color: transparent; background: color-mix(in srgb, var(--hue) 20%, var(--surface)); color: color-mix(in srgb, var(--hue) 72%, var(--text)); }
   .ctype.on .n { background: color-mix(in srgb, var(--hue) 22%, var(--surface)); }
   .ctype:hover { border-color: color-mix(in srgb, var(--hue) 55%, transparent); }
+  .ctype-empty { font-size: 12.5px; color: var(--muted); font-style: italic; }
   .ctype-note { margin-left: auto; font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
   .ctype-note i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-left: 6px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent); }
   @media (max-width: 700px) { .ctype-note { margin-left: 0; width: 100%; } .ctype { padding: 5px 9px; } }
@@ -796,12 +797,8 @@ function missing(v) {
   if (i >= stIdx("Not started")) { need("editor", "Main editor"); need("dueDate", "Due date"); }
   if (["Uploaded", "Published"].includes(v.status)) need("finalLink", "Final file (Drive) link");
   if (v.status === "Published") need("publishedDate", "Publish date");
-  // Content managers must also fill the pre-production dates once a video reaches that stage (1 Dec 2026)
-  if (isCM()) {
-    if (i >= stIdx("Shoot done")) need("shootDate", "Shoot date");
-    if (i >= stIdx("Content cut")) need("cutDate", "Content cut date");
-    if (i >= stIdx("Handed over")) need("handoverDate", "Handover date");
-  }
+  // Content managers must fill the shoot, content cut and handover dates from the moment a video is created (2 Dec 2026)
+  if (isCM()) { need("shootDate", "Shoot date"); need("cutDate", "Content cut date"); need("handoverDate", "Handover date"); }
   return m;
 }
 const finishedOn = v => v.uploadedDate || v.publishedDate || "";
@@ -1688,7 +1685,9 @@ function renderCalendar() {
   const pill = (k, on, attrs, label, n, tip) => `<button type="button" class="ctype ${on ? "on" : ""}" ${attrs} aria-pressed="${on}" title="${tip}" style="--hue:${PILL[k]}">${label}${n ? `<span class="n">${n}</span>` : ""}</button>`;
   const key = `<div class="cal-types" role="group" aria-label="Show dates">${CAL_TYPES.map(([k, l, tip]) => pill(k, c.types.includes(k), `data-ct="${k}"`, l, nIn(k), tip + (c.types.includes(k) ? " · click to hide" : " · click to show"))).join("")}
     ${pill("late", c.lateOnly, `data-late="1"`, "Overdue only", nLate, "Only videos past their due date")}
-    ${c.types.length < CAL_TYPES.length || c.lateOnly ? `<button type="button" class="linkbtn" id="ctAll">Show all</button>` : ""}
+    ${c.types.length < CAL_TYPES.length || c.lateOnly ? `<button type="button" class="linkbtn" id="ctAll">Select all</button>` : ""}
+    ${c.types.length || c.lateOnly ? `<button type="button" class="linkbtn" id="ctClear">Clear all</button>` : ""}
+    ${!c.types.length ? `<span class="ctype-empty">No dates shown. Pick a date type, or Select all.</span>` : ""}
     <span class="ctype-note">Due: <i style="background:var(--longBg,#e0e7ff)"></i>Long-form <i style="background:var(--shortBg,#fce7f3)"></i>Shorts</span></div>`;
   let body;
   if (window.innerWidth <= 700) {
@@ -1710,9 +1709,10 @@ function renderCalendar() {
   $("#calCh").onchange = e => { c.ch = e.target.value; renderCalendar(); };
   document.querySelectorAll("[data-cf]").forEach(b => b.onclick = () => { c.fmt = b.dataset.cf; renderCalendar(); });
   const saveTypes = () => { try { store.set("ytb_caltypes", JSON.stringify(c.types)); } catch (e) {} };
-  document.querySelectorAll("[data-ct]").forEach(b => b.onclick = () => { const k = b.dataset.ct; if (c.types.includes(k) && c.types.length === 1) return toast("Keep at least one type of date on"); c.types = c.types.includes(k) ? c.types.filter(x => x !== k) : c.types.concat(k); if (k === "due" && !c.types.includes("due")) c.lateOnly = false; saveTypes(); renderCalendar(); });
+  document.querySelectorAll("[data-ct]").forEach(b => b.onclick = () => { const k = b.dataset.ct; c.types = c.types.includes(k) ? c.types.filter(x => x !== k) : c.types.concat(k); if (k === "due" && !c.types.includes("due")) c.lateOnly = false; saveTypes(); renderCalendar(); });
   document.querySelectorAll("[data-late]").forEach(b => b.onclick = () => { c.lateOnly = !c.lateOnly; if (c.lateOnly && !c.types.includes("due")) c.types = c.types.concat("due"); saveTypes(); renderCalendar(); });
   if ($("#ctAll")) $("#ctAll").onclick = () => { c.types = CAL_TYPES.map(t => t[0]); c.lateOnly = false; saveTypes(); renderCalendar(); };
+  if ($("#ctClear")) $("#ctClear").onclick = () => { c.types = []; c.lateOnly = false; saveTypes(); renderCalendar(); }; // 2 Dec 2026
   document.querySelectorAll("[data-ev]").forEach(b => b.onclick = () => {
     const v = D.videos.find(x => x.id === b.dataset.ev);
     if (v) openVideo(v); else toast("Published: " + b.title.split(" · ")[0] + ". Its full record is on the History page.");
