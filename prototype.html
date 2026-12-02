@@ -999,12 +999,8 @@ function missing_(v, me) {
   if (i >= stIdx_('Not started')) { need('editor', 'Main editor'); need('dueDate', 'Due date'); }
   if (v.status === 'Uploaded' || v.status === 'Published') need('finalLink', 'Final file (Drive) link');
   if (v.status === 'Published') need('publishedDate', 'Publish date');
-  // Content managers must also fill the pre-production dates once a video reaches that stage (1 Dec 2026)
-  if (me && has_(me.tags, 'cm')) {
-    if (i >= stIdx_('Shoot done')) need('shootDate', 'Shoot date');
-    if (i >= stIdx_('Content cut')) need('cutDate', 'Content cut date');
-    if (i >= stIdx_('Handed over')) need('handoverDate', 'Handover date');
-  }
+  // Content managers must fill the shoot, content cut and handover dates from the moment a video is created (2 Dec 2026)
+  if (me && has_(me.tags, 'cm')) { need('shootDate', 'Shoot date'); need('cutDate', 'Content cut date'); need('handoverDate', 'Handover date'); }
   return m;
 }
 function cleanValue_(f, val) {
@@ -2131,12 +2127,8 @@ function missing(v) {
   if (i >= stIdx("Not started")) { need("editor", "Main editor"); need("dueDate", "Due date"); }
   if (["Uploaded", "Published"].includes(v.status)) need("finalLink", "Final file (Drive) link");
   if (v.status === "Published") need("publishedDate", "Publish date");
-  // Content managers must also fill the pre-production dates once a video reaches that stage (1 Dec 2026)
-  if (isCM()) {
-    if (i >= stIdx("Shoot done")) need("shootDate", "Shoot date");
-    if (i >= stIdx("Content cut")) need("cutDate", "Content cut date");
-    if (i >= stIdx("Handed over")) need("handoverDate", "Handover date");
-  }
+  // Content managers must fill the shoot, content cut and handover dates from the moment a video is created (2 Dec 2026)
+  if (isCM()) { need("shootDate", "Shoot date"); need("cutDate", "Content cut date"); need("handoverDate", "Handover date"); }
   return m;
 }
 const finishedOn = v => v.uploadedDate || v.publishedDate || "";
