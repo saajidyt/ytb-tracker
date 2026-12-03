@@ -645,6 +645,16 @@
   .lateb { flex: none; font-size: 10.5px; font-weight: 700; color: var(--surface); background: var(--red); border-radius: 999px; padding: 0 6px; line-height: 16px; }
   .lateb.was { background: transparent; color: var(--red); border: 1px solid color-mix(in srgb, var(--red) 45%, transparent); font-weight: 600; }
   .agenda .ad .ev.has-late .t { white-space: normal; }
+  /* Comment thread (3 Dec 2026) */
+  .cmt-box { padding: 0 2px; }
+  .cmt-list { display: flex; flex-direction: column; gap: 10px; max-height: 260px; overflow-y: auto; margin-bottom: 10px; padding-right: 4px; }
+  .cmt { display: flex; gap: 10px; align-items: flex-start; }
+  .cmt-av { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accentSoft); color: var(--accent); font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .cmt-b { flex: 1; min-width: 0; background: var(--surface2); border-radius: 10px; padding: 8px 11px; }
+  .cmt-h { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; } .cmt-h span { color: var(--muted); font-size: 11.5px; }
+  .cmt-t { font-size: 13px; margin-top: 2px; line-height: 1.45; overflow-wrap: anywhere; }
+  .cmt-new textarea { width: 100%; resize: vertical; }
+  .cmt-act { display: flex; align-items: center; gap: 10px; justify-content: flex-end; margin-top: 6px; } .cmt-act .err { flex: 1; }
 </style>
 </head>
 <body>
@@ -826,6 +836,7 @@ function doPost(e) {
       case 'logout':   endSession_(sess.email, sess.sid); return json_({ ok: true });
       // ---- Alerts ----
       case 'inboxSeen':  props_().setProperty('SEEN_' + sess.email, String(Date.now())); return json_({ ok: true, seen: Date.now() });
+      case 'addComment': return json_(withLock_(function () { return addComment_(String(req.id || ''), req.text, sess); }));
       // ---- Signed-in devices ----
       case 'mySessions':   return json_({ ok: true, sessions: listSessions_(sess.email).map(function (x) { return { id: x.id, dev: x.dev, created: x.c, last: x.l, current: x.id === sess.sid }; }) });
       case 'endSession':   endSession_(sess.email, String(req.id || '')); return json_({ ok: true });
@@ -947,7 +958,8 @@ function dataFor_(sess) {
     history: admin ? d.history : [],
     people: (function () { var own = owner ? ownPwSet_() : {}; if (owner) { var us = getUsers_(); Object.keys(us).forEach(function (k) { if (us[k].email) own[String(us[k].email).toLowerCase()] = true; }); } return getPeople_().map(function (p) { return owner ? { name: p.name, email: p.email, tags: p.tags, ownPw: !!(p.email && own[p.email]) } : { name: p.name, tags: p.tags }; }); })(),
     lists: d.lists, logos: getLogos_(),
-    inbox: inboxFor_(me.name), inboxSeen: Number(props_().getProperty('SEEN_' + me.email) || 0) };
+    inbox: inboxFor_(me.name), inboxSeen: Number(props_().getProperty('SEEN_' + me.email) || 0),
+    comments: (function () { var ok = {}; (edOnly ? d.videos.filter(function (v) { return PRE.indexOf(v.status) < 0; }) : d.videos).concat(admin ? d.history : []).forEach(function (v) { ok[v.id] = 1; }); return commentsAll_().filter(function (c) { return ok[c.id]; }); })() };
 }
 function listsOut_() {
   var l = getLists_();
@@ -987,12 +999,17 @@ function canMove_(me, v, to) {
   if (isAdminT_(t)) return true;
   var from = v ? v.status : '';
   if (has_(t, 'cm') && (!from || isPre_(from)) && isPre_(to)) return true;
+  // On hold before handover (3 Dec 2026): content managers can pause a pre-production video and bring it back
+  if (has_(t, 'cm') && from && isPre_(from) && to === 'On hold') return true;
+  if (has_(t, 'cm') && isPreHold_(v) && isPre_(to)) return true;
   if (has_(t, 'cm') && from === CM_REVIEW && ['Editing', 'Sound design', 'Revisions', 'Client review', 'On hold'].indexOf(to) >= 0) return true;
   if (has_(t, 'podlead') && (!from || from === 'Handed over' || (!isPre_(from) && from !== CM_REVIEW)) && !isPre_(to)) return true;
   return false;
 }
+// A video put on hold before it reached an editor shows under Pre-production (3 Dec 2026)
+function isPreHold_(v) { return !!v && v.status === 'On hold' && !String(v.editor || '').trim(); }
 function missing_(v, me) {
-  var m = [], i = stIdx_(v.status === 'On hold' ? 'Not started' : v.status);
+  var m = [], i = stIdx_(v.status === 'On hold' ? (isPreHold_(v) ? 'Planned' : 'Not started') : v.status);
   var need = function (k, l) { if (!String(v[k] === undefined || v[k] === null ? '' : v[k]).trim()) m.push(l); };
   need('title', 'Video title'); need('client', 'Channel'); need('format', 'Format'); need('cm', 'Content manager');
   // Required fields (26 Nov 2026): only these. Stage dates are stamped automatically when a card moves.
@@ -1705,6 +1722,48 @@ function inboxAll_() {
   return out;
 }
 function inboxFor_(name) { return inboxAll_().filter(function (x) { return x.to === name; }).slice(-40).reverse(); }
+// ---------------------------------------------------------------- Comment threads (3 Dec 2026)
+var COMMENT_HEADERS = ['Time', 'Video ID', 'Video', 'By', 'Comment'];
+function commentsSheet_() {
+  var ss = ss_(), sh = ss.getSheetByName('Comments');
+  if (sh) return sh;
+  sh = ss.insertSheet('Comments', ss.getSheets().length);
+  sh.getRange(1, 1, 1, COMMENT_HEADERS.length).setValues([COMMENT_HEADERS]).setFontWeight('bold').setFontColor('#FFFFFF').setBackground('#1F2A44').setFontFamily('Arial');
+  sh.setFrozenRows(1); sh.hideSheet();
+  return sh;
+}
+function commentsAll_() {
+  var c = CacheService.getScriptCache(), raw = c.get('CMTS');
+  if (raw) { try { return JSON.parse(raw); } catch (e) {} }
+  var sh = ss_().getSheetByName('Comments'), out = [];
+  if (sh && sh.getLastRow() > 1) {
+    var start = Math.max(2, sh.getLastRow() - 2999);
+    out = sh.getRange(start, 1, sh.getLastRow() - start + 1, COMMENT_HEADERS.length).getValues().map(function (r) {
+      return { t: (r[0] instanceof Date || Object.prototype.toString.call(r[0]) === '[object Date]') ? r[0].getTime() : Number(new Date(r[0])), id: String(r[1]), by: String(r[3]), text: String(r[4]) };
+    });
+  }
+  try { c.put('CMTS', JSON.stringify(out), 300); } catch (e) {}
+  return out;
+}
+function addComment_(id, text, sess) {
+  var me = meOf_(sess);
+  text = String(text || '').trim();
+  if (!text) throw new Error('Write a comment first.');
+  if (text.length > 2000) throw new Error('Keep a comment under 2,000 characters.');
+  var v = findVideo_(id);
+  if (!v) { v = getHistory_().filter(function (h) { return h.id === id; })[0]; if (!v || !isAdminT_(me.tags)) throw new Error('That video was not found. Reload the page.'); }
+  if (editorOnly_(me.tags) && isPre_(v.status)) throw new Error('You can\'t see this video.');
+  var now = new Date();
+  commentsSheet_().appendRow([now, id, v.title || '', me.name, text]);
+  CacheService.getScriptCache().remove('CMTS');
+  var short = text.length > 120 ? text.slice(0, 117) + '…' : text, seen = {};
+  [v.cm, v.podLead, v.editor].concat(String(v.coEditors || '').split(',')).forEach(function (n) {
+    n = String(n || '').trim(); if (!n || seen[n]) return; seen[n] = 1;
+    notify_(n, v, 'comment', me.name + ' commented on ' + (v.title || 'a video') + ': ' + short, me.name, 'New comment: ' + (v.title || ''));
+  });
+  log_(me.name, 'Website', id, v.title || '', 'Comment: ' + short);
+  return { ok: true, comment: { t: now.getTime(), id: id, by: me.name, text: text } };
+}
 function notify_(to, v, kind, text, by, subject) {
   to = String(to || '').trim();
   if (!to || to === by) return;
@@ -2064,7 +2123,7 @@ const channelNames = () => (S.lists.channels || []).map(c => c.name);
 const channelFormats = ch => { const c = (S.lists.channels || []).find(x => x.name === ch); return c && c.formats.length ? c.formats : ["Long Form", "Short Form"]; };
 
 // ---------------------------------------------------------------- state
-let D = { people: [], videos: [], history: [] };
+let D = { people: [], videos: [], history: [], comments: [] };
 const S = { me: null, token: "", lists: { channels: [] }, logos: {}, settings: null, draft: null, activity: null, busy: false, view: "board", sect: "post", f: { q: "", client: "", person: "", mine: false, overdue: false }, rep: "week", hist: "reports", af: { q: "", who: "", ch: "" }, pf: { q: "", tag: "" }, anim: true, fmt: store.get("ytb_fmt") === "short" ? "short" : "long" };
 
 // ---------------------------------------------------------------- permissions (one place)
@@ -2103,12 +2162,16 @@ function canMove(v, to) {
   const from = v ? v.status : "";
   // Content managers: everything in pre-production, and taking a draft out of Internal review
   if (isCM() && (!from || isPre(from)) && isPre(to)) return true;
+  if (isCM() && from && isPre(from) && to === "On hold") return true;
+  if (isCM() && isPreHold(v) && isPre(to)) return true;
   if (isCM() && from === CM_REVIEW && ["Editing", "Sound design", "Revisions", "Client review", "On hold"].includes(to)) return true;
   // Pod leads: from handover onwards, including sending a draft into Internal review (but not out of it)
   if (isPL() && (!from || from === "Handed over" || (!isPre(from) && from !== CM_REVIEW)) && !isPre(to)) return true;
   return false;
 }
 const canMoveAny = v => FLOW.concat(["On hold"]).some(s => canMove(v, s));
+// A video put on hold before it reached an editor shows under Pre-production (3 Dec 2026)
+const isPreHold = v => !!v && v.status === "On hold" && !String(v.editor || "").trim();
 const canSeeVideo = v => !(editorOnly() && isPre(v.status));
 function whyCantMove() {
   if (editorOnly()) return "Editors can't move cards. Your pod lead moves them.";
@@ -2120,7 +2183,7 @@ function whyCantMove() {
 // required fields at each stage (only the ones this person can fill block saving)
 function missing(v) {
   if (isAdmin()) return []; // admins skip required fields (1 Dec 2026)
-  const m = []; const i = stIdx(v.status === "On hold" ? "Not started" : v.status);
+  const m = []; const i = stIdx(v.status === "On hold" ? (isPreHold(v) ? "Planned" : "Not started") : v.status);
   const need = (k, l) => { if (!String(v[k] ?? "").trim()) m.push([k, l]); };
   need("title", "Video title"); need("client", "Channel"); need("format", "Format"); need("cm", "Content manager");
   // Required fields (26 Nov 2026): only these. Stage dates are stamped automatically when a card moves.
@@ -2230,7 +2293,7 @@ async function api(action, payload = {}) {
   return data;
 }
 function applyData(d) {
-  D = { people: d.people || [], videos: d.videos || [], history: d.history || [] };
+  D = { people: d.people || [], videos: d.videos || [], history: d.history || [], comments: d.comments || [] };
   S.me = d.me || S.me; S.lists = d.lists || S.lists; S.logos = d.logos || S.logos || {};
   if (d.inbox) { S.inbox = d.inbox; S.inboxSeen = d.inboxSeen || 0; }
 }
@@ -2383,10 +2446,10 @@ function renderToolbar() {
 function renderBoard() {
   const T = visibleVideos();
   if (!canSeePre()) S.sect = "post";
-  const preN = T.filter(v => PRE_COLS.includes(v.status)).length, postN = T.filter(v => !isPre(v.status)).length + (editorOnly() ? 0 : T.filter(v => v.status === "Handed over").length);
+  const preN = T.filter(v => PRE_COLS.includes(v.status) || isPreHold(v)).length, postN = T.filter(v => !isPre(v.status) && !isPreHold(v)).length + (editorOnly() ? 0 : T.filter(v => v.status === "Handed over").length);
   // Pod leads see "Handed over" as the first column of Post-production: the videos waiting for an editor
   // Internal review shows on both boards: content managers review there, pod leads send drafts into it
-  const cols = S.sect === "pre" ? PRE_COLS : (editorOnly() ? [] : ["Handed over"]).concat(POST.filter(s => s !== "Published"));
+  const cols = S.sect === "pre" ? PRE_COLS.concat(["On hold"]) : (editorOnly() ? [] : ["Handed over"]).concat(POST.filter(s => s !== "Published"));
   const pri = { Urgent: 0, High: 1, Normal: 2, Low: 3 };
   let ci = 0;
   const note = S.sect === "pre"
@@ -2401,7 +2464,7 @@ function renderBoard() {
       <span class="note">${note}</span></div>
     ${moveNote ? `<div class="sect-note">${moveNote}</div>` : `<div style="height:14px"></div>`}
     <div class="board-wrap"><div class="board">${cols.map(s => {
-      let cards = T.filter(v => v.status === s);
+      let cards = T.filter(v => v.status === s && (s !== "On hold" || (S.sect === "pre") === isPreHold(v)));
       cards.sort((a, b) => (isOverdue(b) - isOverdue(a)) || ((pri[a.priority] ?? 2) - (pri[b.priority] ?? 2)) || String(a.dueDate || a.shootDate || "9").localeCompare(String(b.dueDate || b.shootDate || "9")));
       return `<section class="col" data-status="${esc(s)}" aria-label="${esc(s)}">
         <div class="col-h"><span class="cdot" style="background:${SC[s]}"></span><b>${esc(s)}</b><span class="n">${cards.length}</span>${s === CM_REVIEW ? `<small>content manager</small>` : s === "Handed over" && S.sect === "post" ? `<small>needs editor</small>` : ""}</div>
@@ -2416,7 +2479,8 @@ function linkChips(v) {
   const L = [];
   if (okUrl(v.frameLink)) L.push(`<span class="lnk fio" role="link" tabindex="0" data-href="${esc(v.frameLink)}" title="Open in Frame.io">Frame.io ↗</span>`);
   if (okUrl(v.finalLink)) L.push(`<span class="lnk drv" role="link" tabindex="0" data-href="${esc(v.finalLink)}" title="Open the final file">Drive ↗</span>`);
-  if (String(v.comments || "").trim()) L.push(`<span class="cmt-ic" title="${esc(v.comments)}">💬 Comment</span>`);
+  const nC = (D.comments || []).filter(c => c.id === v.id).length + (String(v.comments || "").trim() ? 1 : 0);
+  if (nC) L.push(`<span class="cmt-ic" title="${nC} comment${nC === 1 ? "" : "s"}">💬 ${nC}</span>`);
   return L.length ? `<div class="lnks">${L.join("")}</div>` : "";
 }
 document.addEventListener("click", e => {
@@ -2427,18 +2491,19 @@ document.addEventListener("keydown", e => {
   const l = e.target.closest && e.target.closest(".lnk[data-href]");
   if (l && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopPropagation(); window.open(l.dataset.href, "_blank", "noopener"); }
 }, true);
+const nComments = v => (D.comments || []).filter(c => c.id === v.id).length; // 3 Dec 2026
 function cardHTML(v, i) {
   const movable = canMoveAny(v);
-  const pre = isPre(v.status);
+  const pre = isPre(v.status) || isPreHold(v);
   const people = pre
     ? `<div class="who2">CM <b>${esc(v.cm || "—")}</b>${v.podLead ? ` · Pod lead <b>${esc(v.podLead)}</b>` : ""}</div>`
     : `<div class="foot"><span class="avs">${editorsOf(v).map(e => `<span class="av" title="${esc(e)}">${initials(e)}</span>`).join("") || `<span class="note">No editor yet</span>`}</span>
         <span style="font-size:12px;color:var(--text2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(editorsOf(v).join(" + "))}</span>
         <span style="margin-left:auto;flex:none">${v.dueDate ? (isOverdue(v) ? `<span class="tag late">${dayDiff(v.dueDate, TODAY)}d late</span>` : `<span class="tag plain">Due ${fmtDate(v.dueDate)}</span>`) : ""}</span></div>`;
-  const dateLine = pre ? (["Planned", "Scripting"].includes(v.status) ? (v.shootDate ? `Shoot on ${fmtDate(v.shootDate)}` : "Shoot date not set") : v.status === "Shoot done" ? `Shot ${fmtDate(v.shootDate)}` : v.status === "Content cut" ? `Cut ${fmtDate(v.cutDate)}` : `Handed over ${fmtDate(v.handoverDate)}`) : "";
+  const dateLine = pre ? (v.status === "On hold" ? (v.shootDate ? `On hold · shoot ${fmtDate(v.shootDate)}` : "On hold") : ["Planned", "Scripting"].includes(v.status) ? (v.shootDate ? `Shoot on ${fmtDate(v.shootDate)}` : "Shoot date not set") : v.status === "Shoot done" ? `Shot ${fmtDate(v.shootDate)}` : v.status === "Content cut" ? `Cut ${fmtDate(v.cutDate)}` : `Handed over ${fmtDate(v.handoverDate)}`) : "";
   return `<button class="card ${movable ? "" : "cardlock"}" ${movable ? `draggable="true"` : ""} style="--i:${Math.min(i, 30)}" data-id="${v.id}" title="${movable ? "Drag to move, click to open" : esc(whyCantMove()) + " Click to open."}">
     <div class="top">${chip("format", v.format, v.format === "Short Form" ? "Short" : "Long")}${chip("priority", v.priority)}${!pre && v.shift ? chip("shift", v.shift) : ""}
-      <span style="margin-left:auto;display:inline-flex;gap:6px;align-items:center;color:var(--muted);font-size:11px">${mine(v) ? `<span class="mine-dot" title="You're on this video"></span>` : ""}${movable ? "" : LOCK}</span></div>
+      <span style="margin-left:auto;display:inline-flex;gap:6px;align-items:center;color:var(--muted);font-size:11px">${nComments(v) ? `<span class="cmt-ic" title="${nComments(v)} comment${nComments(v) === 1 ? "" : "s"}">💬 ${nComments(v)}</span>` : ""}${mine(v) ? `<span class="mine-dot" title="You're on this video"></span>` : ""}${movable ? "" : LOCK}</span></div>
     <div class="t">${esc(v.title)}</div>${lateLine(v)}
     <div class="ch">${chName(v.client)}${dateLine ? ` · ${dateLine}` : ""}</div>
     ${people}
@@ -2571,10 +2636,8 @@ function openVideo(v, preset) {
         <div class="field">${lab("qcReport", "QC report link")}${inp("qcReport", "url", w.qcReport, 'placeholder="https://…"')}</div>
         ${w.delayReason || isLate(w) ? `<div class="field full">${lab("delayReason", "Reason for delay")}${inp("delayReason", "text", w.delayReason, 'placeholder="Asked for when the video is past its due date"')}</div>` : ""}
       </div>
-      <div class="tm-sec">Comments <span class="who-owns">· optional</span></div>
-      <div class="tm-grid">
-        <div class="field full"><label for="m_comments">Feedback, comments or opinions <small>(optional)</small></label><textarea class="input" id="m_comments" rows="3" placeholder="Anything worth noting about this video: feedback, a problem you hit, an idea…" ${dis("comments")}>${esc(w.comments || "")}</textarea></div>
-      </div>
+      <div class="tm-sec">Comments <span class="who-owns">· everyone on this video can add one</span></div>
+      <div id="cmtBox" class="cmt-box"></div>
     </div>
     <div class="modal-f">${!isNew && isAdmin() ? `<button class="btn danger" id="mdel">Delete</button>` : ""}${viewOnly ? "" : `<span class="tm-req">* required</span>`}<span class="err" id="merr" style="flex:1;text-align:right"></span>
       <button class="btn" id="mcancel">${viewOnly ? "Close" : "Cancel"}</button>${viewOnly ? "" : `<button class="btn primary" id="msave">${isNew ? "Add video" : "Save"}</button>`}</div>
@@ -2592,6 +2655,24 @@ function openVideo(v, preset) {
     dot("format", "format"); $("#m_format").addEventListener("change", e => curFmt = e.target.value);
   };
   drawFormat(); $("#m_client").addEventListener("change", drawFormat);
+  // Comment thread (3 Dec 2026)
+  const drawThread = () => {
+    const box = $("#cmtBox"); if (!box) return;
+    const L = isNew ? [] : (D.comments || []).filter(c => c.id === base.id).sort((a, b) => a.t - b.t);
+    const item = (who, when, text, extra) => `<div class="cmt"><span class="cmt-av">${esc(initials(who || "?"))}</span><div class="cmt-b"><div class="cmt-h"><b>${esc(who || "Earlier note")}</b><span>${extra || ""}${when}</span></div><div class="cmt-t">${esc(text).replace(/\n/g, "<br>")}</div></div></div>`;
+    const old = String(w.comments || "").trim() ? item("Earlier note", "", w.comments, "from the old comments box") : "";
+    box.innerHTML = (old || L.length ? `<div class="cmt-list">${old}${L.map(c => item(c.by, ago(c.t), c.text)).join("")}</div>` : `<div class="note" style="margin:2px 0 10px">No comments yet.</div>`) +
+      (isNew ? `<div class="note">You can add comments once the video is saved.</div>`
+        : `<div class="cmt-new"><textarea class="input" id="cmtIn" rows="2" maxlength="2000" placeholder="Write a comment: feedback, a problem, a note for the team… (Ctrl+Enter to post)"></textarea><div class="cmt-act"><span class="err" id="cmtErr"></span><button class="btn small" id="cmtPost" type="button">Post comment</button></div></div>`);
+    const post = async () => {
+      const t = $("#cmtIn").value.trim(); if (!t) return ($("#cmtErr").textContent = "Write a comment first.");
+      const b = $("#cmtPost"); b.disabled = true; b.textContent = "Posting…"; $("#cmtErr").textContent = "";
+      try { const r = await api("addComment", { id: base.id, text: t }); (D.comments = D.comments || []).push(r.comment); drawThread(); toast("Comment posted"); const nb = $("#cmtBox .cmt-list"); if (nb) nb.scrollTop = nb.scrollHeight; }
+      catch (e) { b.disabled = false; b.textContent = "Post comment"; $("#cmtErr").textContent = e.message; }
+    };
+    if ($("#cmtPost")) { $("#cmtPost").onclick = post; $("#cmtIn").onkeydown = e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); post(); } }; }
+  };
+  drawThread();
   [["status", "status"], ["priority", "priority"], ["shift", "shift"], ["qcResult", "qc"]].forEach(([id, k]) => dot(id, k));
   $("#m_status").addEventListener("change", e => { const k = STAGE_DATE[e.target.value]; if (k && $("#m_" + k) && !$("#m_" + k).value && !$("#m_" + k).disabled) $("#m_" + k).value = TODAY; });
   let CO = coList(w);
@@ -2913,7 +2994,7 @@ if ($("#lForgot")) $("#lForgot").onclick = () => openOwnPw($("#lemail").value.tr
 
 
 // ---------------------------------------------------------------- alerts bell (27 Nov 2026)
-const BELL_KIND = { assigned: ["+", "var(--accentSoft)", "var(--accent)"], revisions: ["↺", "var(--redBg)", "var(--red)"], handover: ["→", "var(--orangeBg)", "var(--orange)"], review: ["✓", "var(--surface2)", "var(--text)"], approved: ["★", "var(--greenBg)", "var(--green)"] };
+const BELL_KIND = { comment: ["💬", "var(--surface2)", "var(--text)"], assigned: ["+", "var(--accentSoft)", "var(--accent)"], revisions: ["↺", "var(--redBg)", "var(--red)"], handover: ["→", "var(--orangeBg)", "var(--orange)"], review: ["✓", "var(--surface2)", "var(--text)"], approved: ["★", "var(--greenBg)", "var(--green)"] };
 function ago(t) { const s = (Date.now() - t) / 1000; if (s < 60) return "just now"; if (s < 3600) return Math.floor(s / 60) + " min ago"; if (s < 86400) return Math.floor(s / 3600) + " h ago"; const d = Math.floor(s / 86400); return d === 1 ? "yesterday" : d + " days ago"; }
 function renderBell(open) {
   const items = S.inbox || [], seen = S.inboxSeenShown != null ? S.inboxSeenShown : (S.inboxSeen || 0);
