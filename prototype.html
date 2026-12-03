@@ -2662,7 +2662,7 @@ function openVideo(v, preset) {
     const item = (who, when, text, extra) => `<div class="cmt"><span class="cmt-av">${esc(initials(who || "?"))}</span><div class="cmt-b"><div class="cmt-h"><b>${esc(who || "Earlier note")}</b><span>${extra || ""}${when}</span></div><div class="cmt-t">${esc(text).replace(/\n/g, "<br>")}</div></div></div>`;
     const old = String(w.comments || "").trim() ? item("Earlier note", "", w.comments, "from the old comments box") : "";
     box.innerHTML = (old || L.length ? `<div class="cmt-list">${old}${L.map(c => item(c.by, ago(c.t), c.text)).join("")}</div>` : `<div class="note" style="margin:2px 0 10px">No comments yet.</div>`) +
-      (isNew ? `<div class="note">You can add comments once the video is saved.</div>`
+      (isNew ? `<div class="cmt-new"><textarea class="input" id="cmtIn" rows="2" maxlength="2000" placeholder="Write a comment: it's posted as soon as you add the video"></textarea></div>`
         : `<div class="cmt-new"><textarea class="input" id="cmtIn" rows="2" maxlength="2000" placeholder="Write a comment: feedback, a problem, a note for the team… (Ctrl+Enter to post)"></textarea><div class="cmt-act"><span class="err" id="cmtErr"></span><button class="btn small" id="cmtPost" type="button">Post comment</button></div></div>`);
     const post = async () => {
       const t = $("#cmtIn").value.trim(); if (!t) return ($("#cmtErr").textContent = "Write a comment first.");
@@ -2708,15 +2708,19 @@ function openVideo(v, preset) {
       return ($("#merr").textContent = miss.length === 1 ? `Fill in: ${miss[0][1]}` : `Fill in ${miss.length} required fields (marked red)`);
     }
     if (blockedBy.length) return ($("#merr").textContent = `Needs ${blockedBy.map(b => b[1]).join(", ")} first, from someone else.`);
+    // A comment typed but not posted yet goes in with the save (3 Dec 2026)
+    const pendingC = (($("#cmtIn") || {}).value || "").trim();
+    const postPending = async id => { if (!pendingC || !id) return; try { const rc = await api("addComment", { id, text: pendingC }); (D.comments = D.comments || []).push(rc.comment); render(); } catch (e) { toast("Saved, but the comment didn't post: " + e.message, true); } };
     askDelayIfNeeded(next, async reason => {
       if (reason) ch.delayReason = reason;
       const btn = $("#msave"); if (btn) { btn.disabled = true; btn.textContent = "Saving…"; }
       if (isNew) {
-        try { const r = await api("add", { video: ch }); D.videos.push(r.video); cacheNow(); S.activity = null; AS.activity = null; toast("Video added"); close(); render(); }
+        try { const r = await api("add", { video: ch }); D.videos.push(r.video); cacheNow(); S.activity = null; AS.activity = null; toast("Video added"); close(); render(); await postPending(r.video.id); }
         catch (e) { if (e.auth) return authLost(); $("#merr").textContent = e.message; if (btn) { btn.disabled = false; btn.textContent = "Add video"; } }
       } else {
         close();
         await saveVideo(v, ch, ch.status === "Published" ? "Published and saved to History" : "Saved");
+        await postPending(v.id);
       }
     });
   };
