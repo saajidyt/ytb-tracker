@@ -815,7 +815,7 @@ function missing(v) {
   if (["Uploaded", "Published"].includes(v.status)) need("finalLink", "Final file (Drive) link");
   if (v.status === "Published") need("publishedDate", "Publish date");
   // Content managers must fill the shoot, content cut and handover dates from the moment a video is created (2 Dec 2026)
-  if (isCM()) { need("shootDate", "Shoot date"); need("cutDate", "Content cut date"); need("handoverDate", "Handover date"); }
+  if (isCM()) { need("shootDate", "Shoot date"); need("cutDate", "Content cut date"); need("handoverDate", "Handover date"); need("firstDraftDate", "First draft date"); }
   return m;
 }
 const finishedOn = v => v.uploadedDate || v.publishedDate || "";
@@ -1244,10 +1244,11 @@ function openVideo(v, preset) {
         <div class="field">${lab("cm", "Content manager")}${sel("cm", peopleWith("cm"), w.cm)}</div>
         <div class="field">${lab("podLead", "Pod lead")}${sel("podLead", peopleWith("podlead"), w.podLead)}</div>
       </div>
-      <div class="tm-grid four" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+      <div class="tm-grid four">
         <div class="field">${lab("shootDate", "Shoot date")}${inp("shootDate", "date", w.shootDate)}</div>
         <div class="field">${lab("cutDate", "Content cut")}${inp("cutDate", "date", w.cutDate)}</div>
         <div class="field">${lab("handoverDate", "Handover")}${inp("handoverDate", "date", w.handoverDate)}</div>
+        <div class="field">${lab("firstDraftDate", "First draft")}${inp("firstDraftDate", "date", w.firstDraftDate)}</div>
       </div>` : ""}
       <div class="tm-sec">Post-production <span class="who-owns">· pod lead and editor</span></div>
       <div class="tm-grid">
@@ -1259,7 +1260,6 @@ function openVideo(v, preset) {
       <div class="tm-grid four">
         <div class="field">${lab("assignedDate", "Assigned")}${inp("assignedDate", "date", w.assignedDate)}</div>
         <div class="field">${lab("dueDate", "Due")}${inp("dueDate", "date", w.dueDate)}</div>
-        <div class="field">${lab("firstDraftDate", "First draft")}${inp("firstDraftDate", "date", w.firstDraftDate)}</div>
         <div class="field">${lab("revisions", "Revisions")}${inp("revisions", "number", w.revisions, 'min="0"')}</div>
         <div class="field">${lab("approvedDate", "Approved")}${inp("approvedDate", "date", w.approvedDate)}</div>
         <div class="field">${lab("uploadedDate", "Uploaded")}${inp("uploadedDate", "date", w.uploadedDate)}</div>
