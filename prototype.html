@@ -655,6 +655,9 @@
   .cmt-t { font-size: 13px; margin-top: 2px; line-height: 1.45; overflow-wrap: anywhere; }
   .cmt-new textarea { width: 100%; resize: vertical; }
   .cmt-act { display: flex; align-items: center; gap: 10px; justify-content: flex-end; margin-top: 6px; } .cmt-act .err { flex: 1; }
+  /* Instant saves (8 Dec 2026) */
+  .card.saving { opacity: .72; cursor: progress; position: relative; }
+  .card.saving::after { content: "Saving…"; position: absolute; right: 10px; bottom: 8px; font-size: 10.5px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -1722,6 +1725,16 @@ function inboxAll_() {
   return out;
 }
 function inboxFor_(name) { return inboxAll_().filter(function (x) { return x.to === name; }).slice(-40).reverse(); }
+// ---------------------------------------------------------------- Keep warm (8 Dec 2026)
+// Run by a time trigger every 5 minutes so the first save after a quiet spell isn't slow.
+function keepWarm() {
+  try {
+    var c = CacheService.getScriptCache();
+    getPeople_(); inboxAll_(); commentsAll_();
+    if (!c.get('ALL')) { var d = { videos: getVideos_().map(function (v) { delete v._row; return v; }), history: getHistory_(), lists: listsOut_() }; try { c.put('ALL', JSON.stringify(d), 60); } catch (e) {} }
+  } catch (e) {}
+}
+
 // ---------------------------------------------------------------- Comment threads (3 Dec 2026)
 var COMMENT_HEADERS = ['Time', 'Video ID', 'Video', 'By', 'Comment'];
 function commentsSheet_() {
@@ -2207,16 +2220,30 @@ function lateLine(v) {
 }
 
 // ---------------------------------------------------------------- saving (the server checks the same rules and keeps the log)
+// Instant saves (8 Dec 2026): the change shows straight away and is saved in the background.
+// If the save fails, the video goes back to how it was and an error shows.
 async function saveVideo(v, changes, okMsg) {
+  const i0 = D.videos.findIndex(x => x.id === v.id), before = i0 >= 0 ? D.videos[i0] : v;
+  const pub = changes.status === "Published";
+  if (i0 >= 0) { if (pub) D.videos.splice(i0, 1); else D.videos[i0] = { ...before, ...changes, _saving: true }; }
+  S.pending = (S.pending || 0) + 1; S.busy = true;
+  render(); toast(okMsg || "Saved");
+  let r = null;
   try {
-    S.busy = true;
-    const r = await api("update", { id: v.id, changes });
-    if (r.published) { D.videos = D.videos.filter(x => x.id !== v.id); load(true); }
-    else { const i = D.videos.findIndex(x => x.id === v.id); if (i >= 0) D.videos[i] = r.video; }
-    toast(okMsg || "Saved"); S.activity = null; AS.activity = null; cacheNow();
+    r = await api("update", { id: v.id, changes });
+    const i = D.videos.findIndex(x => x.id === v.id);
+    if (r.published) { if (i >= 0) D.videos.splice(i, 1); }
+    else if (i >= 0) D.videos[i] = r.video; else D.videos.push(r.video);
+    S.activity = null; AS.activity = null; cacheNow();
     return true;
-  } catch (e) { toast(e.message, true); if (e.auth) authLost(); return false; }
-  finally { S.busy = false; render(); }
+  } catch (e) {
+    const i = D.videos.findIndex(x => x.id === v.id);
+    if (i >= 0) D.videos[i] = before; else D.videos.push(before);
+    toast(`Couldn't save "${v.title}": ${e.message}`, true); if (e.auth) authLost(); return false;
+  } finally {
+    S.pending--; S.busy = S.pending > 0;
+    render(); if (r && r.published && !S.pending) load(true);
+  }
 }
 
 // ---------------------------------------------------------------- theme
@@ -2299,6 +2326,7 @@ function applyData(d) {
 }
 function cacheNow() { try { store.set("ytb_demo_cache", JSON.stringify({ people: D.people, videos: D.videos, history: D.history, me: S.me, lists: S.lists, logos: S.logos })); } catch (e) {} }
 async function load(silent) {
+  if (silent && S.pending) return true; // don't overwrite changes that are still saving
   try {
     const d = await api("getAll"); applyData(d); cacheNow();
     if (!$("#modalRoot").innerHTML && !document.querySelector(".backdrop") && !(silent && document.activeElement && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName) && $("#app").contains(document.activeElement))) render();
@@ -2493,7 +2521,7 @@ document.addEventListener("keydown", e => {
 }, true);
 const nComments = v => (D.comments || []).filter(c => c.id === v.id).length; // 3 Dec 2026
 function cardHTML(v, i) {
-  const movable = canMoveAny(v);
+  const movable = canMoveAny(v) && !v._saving;
   const pre = isPre(v.status) || isPreHold(v);
   const people = pre
     ? `<div class="who2">CM <b>${esc(v.cm || "—")}</b>${v.podLead ? ` · Pod lead <b>${esc(v.podLead)}</b>` : ""}</div>`
@@ -2501,7 +2529,7 @@ function cardHTML(v, i) {
         <span style="font-size:12px;color:var(--text2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(editorsOf(v).join(" + "))}</span>
         <span style="margin-left:auto;flex:none">${v.dueDate ? (isOverdue(v) ? `<span class="tag late">${dayDiff(v.dueDate, TODAY)}d late</span>` : `<span class="tag plain">Due ${fmtDate(v.dueDate)}</span>`) : ""}</span></div>`;
   const dateLine = pre ? (v.status === "On hold" ? (v.shootDate ? `On hold · shoot ${fmtDate(v.shootDate)}` : "On hold") : ["Planned", "Scripting"].includes(v.status) ? (v.shootDate ? `Shoot on ${fmtDate(v.shootDate)}` : "Shoot date not set") : v.status === "Shoot done" ? `Shot ${fmtDate(v.shootDate)}` : v.status === "Content cut" ? `Cut ${fmtDate(v.cutDate)}` : `Handed over ${fmtDate(v.handoverDate)}`) : "";
-  return `<button class="card ${movable ? "" : "cardlock"}" ${movable ? `draggable="true"` : ""} style="--i:${Math.min(i, 30)}" data-id="${v.id}" title="${movable ? "Drag to move, click to open" : esc(whyCantMove()) + " Click to open."}">
+  return `<button class="card ${movable ? "" : "cardlock"} ${v._saving ? "saving" : ""}" ${movable ? `draggable="true"` : ""} style="--i:${Math.min(i, 30)}" data-id="${v.id}" title="${movable ? "Drag to move, click to open" : esc(whyCantMove()) + " Click to open."}">
     <div class="top">${chip("format", v.format, v.format === "Short Form" ? "Short" : "Long")}${chip("priority", v.priority)}${!pre && v.shift ? chip("shift", v.shift) : ""}
       <span style="margin-left:auto;display:inline-flex;gap:6px;align-items:center;color:var(--muted);font-size:11px">${nComments(v) ? `<span class="cmt-ic" title="${nComments(v)} comment${nComments(v) === 1 ? "" : "s"}">💬 ${nComments(v)}</span>` : ""}${mine(v) ? `<span class="mine-dot" title="You're on this video"></span>` : ""}${movable ? "" : LOCK}</span></div>
     <div class="t">${esc(v.title)}</div>${lateLine(v)}
