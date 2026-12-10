@@ -658,6 +658,10 @@
   /* Instant saves (8 Dec 2026) */
   .card.saving { opacity: .72; cursor: progress; position: relative; }
   .card.saving::after { content: "Saving…"; position: absolute; right: 10px; bottom: 8px; font-size: 10.5px; color: var(--muted); }
+  /* Clear-channel button (10 Dec 2026) */
+  .chwrap { display: inline-flex; align-items: center; gap: 4px; }
+  .chx { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+  .chx:hover { color: var(--text); border-color: var(--muted); background: var(--surface2); }
 </style>
 </head>
 <body>
@@ -724,11 +728,11 @@
 var VIDEO_FIELDS = ['id', 'title', 'client', 'format', 'priority', 'status', 'cm', 'podLead',
   'shootDate', 'cutDate', 'handoverDate', 'editor', 'coEditors', 'shift', 'assignedDate', 'dueDate',
   'firstDraftDate', 'revisions', 'approvedDate', 'uploadedDate', 'publishedDate', 'blocker', 'finalLink',
-  'frameLink', 'qcResult', 'qcReport', 'delayReason', 'comments', 'stageDates', 'created', 'updated'];
+  'frameLink', 'qcResult', 'qcReport', 'delayReason', 'comments', 'stageDates', 'created', 'updated', 'cutFrameLink'];
 var VIDEO_HEADERS = ['ID', 'Title', 'Channel', 'Format', 'Priority', 'Stage', 'Content manager', 'Pod lead',
   'Shoot date', 'Content cut', 'Handover', 'Main editor', 'Also working on it', 'Day slot', 'Assigned', 'Due',
   'First draft', 'Revisions', 'Approved', 'Uploaded', 'Published', 'Blocker', 'Final file (Drive)',
-  'Frame.io link', 'QC result', 'QC report', 'Reason for delay', 'Comments', 'Stage dates (auto)', 'Created', 'Last change'];
+  'Frame.io link', 'QC result', 'QC report', 'Reason for delay', 'Comments', 'Stage dates (auto)', 'Created', 'Last change', 'Content cut Frame.io'];
 var HISTORY_FIELDS = ['id', 'title', 'client', 'format', 'cm', 'podLead', 'editor', 'coEditors',
   'shootDate', 'cutDate', 'handoverDate', 'assignedDate', 'firstDraftDate', 'approvedDate', 'uploadedDate', 'publishedDate',
   'dueDate', 'revisions', 'dShootCut', 'dCutHand', 'dHandDraft', 'dDraftApp', 'dAppPub', 'dTotal', 'daysLate', 'delayReason'];
@@ -760,12 +764,12 @@ var GROUP = { title: 'basic', client: 'basic', format: 'basic', priority: 'basic
   cm: 'pre', shootDate: 'pre', cutDate: 'pre', handoverDate: 'pre', podLead: 'pre',
   editor: 'post', coEditors: 'post', assignedDate: 'post', approvedDate: 'post', uploadedDate: 'post', publishedDate: 'post',
   qcResult: 'post', qcReport: 'post', delayReason: 'post',
-  firstDraftDate: 'ed', revisions: 'ed', blocker: 'ed', finalLink: 'ed', frameLink: 'ed', comments: 'ed', shift: 'ed' };
+  firstDraftDate: 'ed', revisions: 'ed', blocker: 'ed', finalLink: 'ed', frameLink: 'ed', comments: 'ed', shift: 'ed', cutFrameLink: 'pre' };
 var LABEL = { title: 'Title', client: 'Channel', format: 'Format', priority: 'Priority', cm: 'Content manager', shootDate: 'Shoot date',
   cutDate: 'Content cut date', handoverDate: 'Handover date', podLead: 'Pod lead', editor: 'Editor', coEditors: 'Also working on it',
   shift: 'Day slot', assignedDate: 'Assigned date', dueDate: 'Due date', firstDraftDate: 'First draft date', approvedDate: 'Approved date',
   uploadedDate: 'Upload date', publishedDate: 'Publish date', status: 'Stage', revisions: 'Revisions', blocker: 'Blocker',
-  finalLink: 'Final file', frameLink: 'Frame.io link', comments: 'Comments', qcResult: 'QC result', qcReport: 'QC report', delayReason: 'Delay reason' };
+  finalLink: 'Final file', frameLink: 'First draft Frame.io link', cutFrameLink: 'Content cut Frame.io link', comments: 'Comments', qcResult: 'QC result', qcReport: 'QC report', delayReason: 'Delay reason' };
 
 // =====================================================================
 // Menu
@@ -774,6 +778,8 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('YTB Tracker')
     .addItem('Set a role password…', 'setPasswordPrompt')
     .addItem('Reset an owner password…', 'resetOwnerPasswordPrompt')
+    .addSeparator()
+    .addItem('Connect Slack…', 'connectSlackPrompt')
     .addToUi();
 }
 
@@ -886,7 +892,17 @@ function ensureSheet_(name, headers, opts) {
   }
   return sh;
 }
-function videosSheet_() { return ensureSheet_('Videos', VIDEO_HEADERS, { index: 0 }); }
+function videosSheet_() { return addMissingCols_(ensureSheet_('Videos', VIDEO_HEADERS, { index: 0 }), VIDEO_HEADERS); }
+// New columns go on the right of the sheet; this adds them (with their header) the first time (10 Dec 2026)
+function addMissingCols_(sh, headers) {
+  var c = CacheService.getScriptCache(), key = 'COLS_' + sh.getName() + '_' + headers.length;
+  if (c.get(key)) return sh;
+  if (sh.getMaxColumns() < headers.length) sh.insertColumnsAfter(sh.getMaxColumns(), headers.length - sh.getMaxColumns());
+  var have = sh.getRange(1, 1, 1, headers.length).getValues()[0];
+  headers.forEach(function (h, i) { if (!String(have[i] || '').trim()) sh.getRange(1, i + 1).setValue(h).setFontWeight('bold').setFontColor('#FFFFFF').setBackground('#1F2A44').setFontFamily('Arial'); });
+  c.put(key, '1', 21600);
+  return sh;
+}
 function historySheet_() { return ensureSheet_('History', HISTORY_HEADERS, { hidden: true }); }
 function peopleSheet_() { return ensureSheet_('People', PEOPLE_HEADERS, { hidden: true }); }
 
@@ -1028,7 +1044,7 @@ function cleanValue_(f, val) {
   var s = String(val === null || val === undefined ? '' : val).trim();
   if (f === 'revisions') return String(Math.max(0, Math.floor(Number(s) || 0)));
   if (DATE_FIELDS[f] && s && !/^\d{4}-\d{2}-\d{2}$/.test(s)) throw new Error(LABEL[f] + ' must be a date');
-  if ((f === 'finalLink' || f === 'frameLink' || f === 'qcReport') && s && !/^https?:\/\/\S+$/i.test(s)) throw new Error(LABEL[f] + ' must be a link starting with https://');
+  if ((f === 'finalLink' || f === 'frameLink' || f === 'cutFrameLink' || f === 'qcReport') && s && !/^https?:\/\/\S+$/i.test(s)) throw new Error(LABEL[f] + ' must be a link starting with https://');
   if (f === 'priority' && s && PRIORITIES.indexOf(s) < 0) throw new Error('Unknown priority');
   if (f === 'shift' && s && SHIFTS.indexOf(s) < 0) throw new Error('Unknown day slot');
   if (f === 'qcResult' && s && QC_RESULTS.indexOf(s) < 0) throw new Error('Unknown QC result');
@@ -1728,11 +1744,107 @@ function inboxFor_(name) { return inboxAll_().filter(function (x) { return x.to 
 // ---------------------------------------------------------------- Keep warm (8 Dec 2026)
 // Run by a time trigger every 5 minutes so the first save after a quiet spell isn't slow.
 function keepWarm() {
+  try { slackReminderTick_(); } catch (e) { console.log('Slack reminder: ' + e); }
   try {
     var c = CacheService.getScriptCache();
     getPeople_(); inboxAll_(); commentsAll_();
     if (!c.get('ALL')) { var d = { videos: getVideos_().map(function (v) { delete v._row; return v; }), history: getHistory_(), lists: listsOut_() }; try { c.put('ALL', JSON.stringify(d), 60); } catch (e) {} }
   } catch (e) {}
+}
+
+// ---------------------------------------------------------------- Slack (8 Dec 2026)
+// Needs two Script properties, set by the owner in Apps Script > Project settings:
+//   SLACK_BOT_TOKEN  the bot token (xoxb-...) of the "YT4B Tracker" Slack app
+//   SLACK_CHANNEL    the ID of the private channel for reminders (the bot must be invited to it)
+// Without them nothing is sent. Bot scopes needed: chat:write, users:read, users:read.email
+var SLACK_TZ = 'Asia/Kolkata', TRACKER_URL = 'https://tracker.ytforbrands.com';
+function slackApi_(method, params) {
+  var token = props_().getProperty('SLACK_BOT_TOKEN');
+  if (!token) return null;
+  var res = UrlFetchApp.fetch('https://slack.com/api/' + method, {
+    method: 'post', payload: params, headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
+  var j = {}; try { j = JSON.parse(res.getContentText() || '{}'); } catch (e) {}
+  if (!j.ok) console.log('Slack ' + method + ' failed: ' + (j.error || res.getResponseCode()));
+  return j;
+}
+function slackUserId_(email) {
+  email = String(email || '').trim().toLowerCase(); if (!email) return '';
+  var c = CacheService.getScriptCache(), k = 'slk_' + email, hit = c.get(k);
+  if (hit) return hit === '-' ? '' : hit;
+  var j = slackApi_('users.lookupByEmail', { email: email });
+  if (!j) return '';                                    // Slack not set up yet
+  var id = j.ok && j.user ? j.user.id : '';
+  if (id) c.put(k, id, 21600); else if (j.error === 'users_not_found') c.put(k, '-', 1800);
+  return id;
+}
+// DM the pod lead when a video is handed over to them
+function slackHandover_(v, by) {
+  try {
+    var p = getPeople_().filter(function (x) { return x.name === v.podLead; })[0];
+    var uid = p && slackUserId_(p.email); if (!uid) return;
+    var lines = ['*' + v.title + '*' + (v.client ? ' (' + v.client + ')' : '') + ' was handed over to you by ' + by + '.'];
+    var d = [];
+    if (v.format) d.push(v.format);
+    if (v.dueDate) d.push('due ' + v.dueDate);
+    if (v.firstDraftDate) d.push('first draft ' + v.firstDraftDate);
+    if (d.length) lines.push(d.join(' · '));
+    lines.push('Assign an editor: <' + TRACKER_URL + '|open the tracker>');
+    slackApi_('chat.postMessage', { channel: uid, text: lines.join('\n'), unfurl_links: 'false' });
+  } catch (e) { console.log('Slack DM: ' + e); }
+}
+// Twice a day, Mon-Fri: once at a random time 11:00-14:00 and once 16:00-19:00 (India time).
+// Called every 5 minutes by keepWarm.
+function slackReminderTick_() {
+  var P = props_(), ch = P.getProperty('SLACK_CHANNEL');
+  if (!ch || !P.getProperty('SLACK_BOT_TOKEN')) return;
+  var now = new Date(), day = Number(Utilities.formatDate(now, SLACK_TZ, 'u')); // 1 = Monday ... 7 = Sunday
+  if (day > 5) return;
+  var date = Utilities.formatDate(now, SLACK_TZ, 'yyyy-MM-dd');
+  var mins = Number(Utilities.formatDate(now, SLACK_TZ, 'H')) * 60 + Number(Utilities.formatDate(now, SLACK_TZ, 'm'));
+  var key = 'SLK_PLAN', plan = null;
+  try { plan = JSON.parse(P.getProperty(key) || 'null'); } catch (e) {}
+  if (!plan || plan.date !== date) {
+    plan = { date: date, a: 660 + Math.floor(Math.random() * 180), b: 960 + Math.floor(Math.random() * 180), sa: false, sb: false };
+    P.setProperty(key, JSON.stringify(plan));
+  }
+  var send = function (slot) {
+    var lock = LockService.getScriptLock(); if (!lock.tryLock(5000)) return;
+    try {
+      var cur = JSON.parse(P.getProperty(key) || '{}'); if (cur.date !== date || cur[slot]) return;
+      cur[slot] = true; P.setProperty(key, JSON.stringify(cur));
+      slackApi_('chat.postMessage', { channel: ch, text: slackReminderText_(), unfurl_links: 'false' });
+    } finally { lock.releaseLock(); }
+  };
+  if (!plan.sa && mins >= plan.a && mins < 14 * 60 + 30) send('sa');
+  if (!plan.sb && mins >= plan.b && mins < 19 * 60 + 30) send('sb');
+}
+function slackReminderText_() {
+  return '<!channel> Time to update the YT4B Pipeline Tracker. Move your cards to the right stage, fill in today\'s dates and add a comment if anything is stuck: <' + TRACKER_URL + '|open the tracker>';
+}
+// Sheet menu > YTB Tracker > Connect Slack…: the owner pastes the bot token and channel ID (8 Dec 2026)
+function connectSlackPrompt() {
+  var ui = SpreadsheetApp.getUi(), P = props_();
+  var r = ui.prompt('Connect Slack (1 of 2)', 'Paste the Bot User OAuth Token of the YT4B Tracker Slack app (starts with xoxb-):', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  var tok = r.getResponseText().trim();
+  if (!/^xoxb-/.test(tok)) { ui.alert('That doesn\'t look like a bot token. It should start with xoxb-.'); return; }
+  var c = ui.prompt('Connect Slack (2 of 2)', 'Paste the Channel ID of the private reminders channel (starts with C or G):', ui.ButtonSet.OK_CANCEL);
+  if (c.getSelectedButton() !== ui.Button.OK) return;
+  var ch = c.getResponseText().trim();
+  if (!/^[CG][A-Z0-9]{6,}$/.test(ch)) { ui.alert('That doesn\'t look like a channel ID. It looks like C0123ABCD.'); return; }
+  P.setProperty('SLACK_BOT_TOKEN', tok); P.setProperty('SLACK_CHANNEL', ch);
+  ui.alert('Saved. Sending a test message to the channel and a test DM to you now.\n\n' + slackTest());
+}
+// Run once from the editor after setting the two properties: it asks Google for permission and sends a test.
+function slackTest() {
+  var me = { email: superEmail_() };
+  var ch = props_().getProperty('SLACK_CHANNEL');
+  var r1 = ch ? slackApi_('chat.postMessage', { channel: ch, text: 'Test from the YT4B Pipeline Tracker: reminders will appear here twice a day (Mon-Fri).' }) : null;
+  var uid = me ? slackUserId_(me.email) : '';
+  var r2 = uid ? slackApi_('chat.postMessage', { channel: uid, text: 'Test from the YT4B Pipeline Tracker: pod leads will get a DM like this when a video is handed over to them.' }) : null;
+  var msg = 'Channel message: ' + (r1 && r1.ok ? 'sent' : 'failed' + (r1 && r1.error ? ' (' + r1.error + ')' : '')) +
+    '\nDM to ' + ((me && me.email) || 'owner') + ': ' + (r2 && r2.ok ? 'sent' : 'failed' + (r2 && r2.error ? ' (' + r2.error + ')' : (uid ? '' : ' (Slack user not found for this email)')));
+  console.log(msg); return msg;
 }
 
 // ---------------------------------------------------------------- Comment threads (3 Dec 2026)
@@ -1795,6 +1907,7 @@ function alertsFor_(before, v, by) {
   if (v.status === was.status) return;
   if (v.status === 'Revisions') notify_(v.editor, v, 'revisions', t + ' was sent back for revisions by ' + by + '.' + (v.blocker ? ' Note: ' + v.blocker : ''), by, 'Revisions needed: ' + v.title);
   if (v.status === 'Handed over') notify_(v.podLead, v, 'handover', t + ' was handed over to you by ' + by + '. Assign an editor.', by, 'Handed over to you: ' + v.title);
+  if (v.status === 'Handed over' && v.podLead && v.podLead !== by) slackHandover_(v, by); // Slack DM (8 Dec 2026)
   if (v.status === 'Internal review') notify_(v.cm, v, 'review', t + ' is ready for internal review.', by, 'Ready for review: ' + v.title);
   if (v.status === 'Approved') notify_(v.editor, v, 'approved', t + ' was approved. Nice work.', by, 'Approved: ' + v.title);
 }
@@ -1921,6 +2034,7 @@ window.DEMO = (function () {
     getMaxRows() { return Math.max(1000, this.rows.length); }
     appendRow(v) { const r = this.getLastRow() + 1; v.forEach((x, j) => this.set(r, j + 1, x)); return this; }
     deleteRow(r) { this.rows.splice(r - 1, 1); return this; } deleteRows(r, n) { this.rows.splice(r - 1, n); return this; }
+    getMaxColumns() { return 60; } insertColumnsAfter() { return this; }
     insertRowsAfter() { return this; } hideSheet() { this.hidden = true; return this; } isSheetHidden() { return this.hidden; }
     setFrozenRows() { return this; } setColumnWidths() { return this; } setColumnWidth() { return this; }
     protect() { const p = { setDescription: () => p, setWarningOnly: () => p }; return p; }
@@ -2156,7 +2270,7 @@ const canCreate = () => isAdmin() || isCM() || isPL();
 const GROUP = { title: "basic", client: "basic", format: "basic", priority: "basic", dueDate: "post",
   cm: "pre", shootDate: "pre", cutDate: "pre", handoverDate: "pre", podLead: "pre",
   editor: "post", coEditors: "post", assignedDate: "post", approvedDate: "post", uploadedDate: "post", publishedDate: "post", qcResult: "post", qcReport: "post", delayReason: "post",
-  firstDraftDate: "ed", revisions: "ed", blocker: "ed", finalLink: "ed", frameLink: "ed", comments: "ed", shift: "ed" };
+  firstDraftDate: "ed", revisions: "ed", blocker: "ed", finalLink: "ed", frameLink: "ed", comments: "ed", shift: "ed", cutFrameLink: "pre" };
 // Content managers can also fill these post-production details (1 Dec 2026)
 const CM_ALSO = ["assignedDate", "dueDate", "firstDraftDate", "revisions", "approvedDate", "uploadedDate", "publishedDate"];
 function canEdit(v, f) {
@@ -2454,7 +2568,7 @@ function renderToolbar() {
     <div class="sectsw fmtsw" role="tablist" aria-label="Long-form or Shorts">
       <button role="tab" data-fmt="long" class="${S.fmt !== "short" ? "on" : ""}">Long-form <span class="n">${nLong}</span></button>
       <button role="tab" data-fmt="short" class="${S.fmt === "short" ? "on" : ""}">Shorts <span class="n">${nShort}</span></button></div>
-    <select id="fClient" aria-label="Channel">${opt(channelNames(), f.client, "All channels")}</select>
+    <span class="chwrap"><select id="fClient" aria-label="Channel">${opt(channelNames(), f.client, "All channels")}</select>${chX("fClient", f.client)}</span>
     <select id="fPerson" aria-label="Person">${opt(ppl, f.person, "Everyone")}</select>
     <input type="search" id="fq" placeholder="Search videos…" value="${esc(f.q)}" aria-label="Search">
     <button type="button" class="toggle ${f.mine ? "on" : ""}" id="fMine">Only mine</button>
@@ -2640,13 +2754,16 @@ function openVideo(v, preset) {
         <div class="field">${lab("cutDate", "Content cut")}${inp("cutDate", "date", w.cutDate)}</div>
         <div class="field">${lab("handoverDate", "Handover")}${inp("handoverDate", "date", w.handoverDate)}</div>
         <div class="field">${lab("firstDraftDate", "First draft")}${inp("firstDraftDate", "date", w.firstDraftDate)}</div>
+      </div>
+      <div class="tm-grid">
+        <div class="field full">${lab("cutFrameLink", "Content cut Frame.io link")}${urlInp("cutFrameLink", w.cutFrameLink, "https://f.io/…")}</div>
       </div>` : ""}
       <div class="tm-sec">Post-production <span class="who-owns">· pod lead and editor</span></div>
       <div class="tm-grid">
         <div class="field">${lab("editor", "Main editor")}${sel("editor", [...new Set(peopleWith("editor").concat(peopleWith("podlead")))], w.editor)}</div>
         <div class="field">${lab("shift", "Day slot")}${dsel("shift", "shift", Object.keys(SHIFT_C), w.shift)}</div>
         <div class="field full"><label>Also working on it <small>(optional)</small></label><div class="cobox" id="p_co"></div></div>
-        <div class="field full">${lab("frameLink", "Frame.io link")}${urlInp("frameLink", w.frameLink, "https://f.io/…")}</div>
+        <div class="field full">${lab("frameLink", "First draft Frame.io link")}${urlInp("frameLink", w.frameLink, "https://f.io/…")}</div>
       </div>
       <div class="tm-grid four">
         <div class="field">${lab("assignedDate", "Assigned")}${inp("assignedDate", "date", w.assignedDate)}</div>
@@ -2715,13 +2832,13 @@ function openVideo(v, preset) {
   };
   drawCo(); $("#m_editor").addEventListener("change", drawCo);
   $("#modalRoot").addEventListener("input", e => e.target.classList.remove("miss"));
-  ["frameLink", "finalLink"].forEach(k => { const el = $("#m_" + k), a = $("#m_" + k + "_open"); if (el && a) el.addEventListener("input", () => { const ok = okUrl(el.value); a.classList.toggle("off", !ok); a.href = ok ? el.value.trim() : "#"; }); });
+  ["frameLink", "finalLink", "cutFrameLink"].forEach(k => { const el = $("#m_" + k), a = $("#m_" + k + "_open"); if (el && a) el.addEventListener("input", () => { const ok = okUrl(el.value); a.classList.toggle("off", !ok); a.href = ok ? el.value.trim() : "#"; }); });
   $("#modalRoot").addEventListener("change", e => e.target.classList.remove("miss"));
   if (isNew === false && preset && preset.status) { const k = STAGE_DATE[preset.status]; if (k && $("#m_" + k) && !$("#m_" + k).value && !$("#m_" + k).disabled) $("#m_" + k).value = TODAY; }
   if (isNew === false && preset && preset.status) setTimeout(() => missing({ ...w, ...(STAGE_DATE[preset.status] && !w[STAGE_DATE[preset.status]] ? { [STAGE_DATE[preset.status]]: TODAY } : {}) }).forEach(([k], i) => { const el = $("#m_" + k); if (el) { el.classList.add("miss"); if (i === 0) el.focus(); } }), 40);
   if ($("#msave")) $("#msave").onclick = () => {
     const F = ["title", "client", "format", "priority", "status", "cm", "podLead", "shootDate", "cutDate", "handoverDate", "editor", "shift", "assignedDate", "dueDate", "firstDraftDate", "revisions",
-      "approvedDate", "uploadedDate", "publishedDate", "blocker", "finalLink", "frameLink", "qcResult", "qcReport", "delayReason", "comments"];
+      "approvedDate", "uploadedDate", "publishedDate", "blocker", "finalLink", "frameLink", "cutFrameLink", "qcResult", "qcReport", "delayReason", "comments"];
     const ch = {};
     F.forEach(k => { const el = $("#m_" + k); if (el && !el.disabled) ch[k] = k === "revisions" ? (Number(el.value) || 0) : el.value.trim(); });
     if (!coRO) ch.coEditors = CO.join(", ");
@@ -2845,7 +2962,7 @@ function renderActivity() {
       <span class="spacer"></span><button class="btn small" id="actReload">Refresh</button></div>
     <div class="panel"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:12px 18px;border-bottom:1px solid var(--line)">
       <input type="search" class="input" id="aq" placeholder="Search video, person or change…" value="${esc(A.q)}" style="max-width:280px">
-      <select class="input" id="ach" aria-label="Channel" style="max-width:220px">${`<option value="">All channels</option>` + chans.map(c => `<option value="${esc(c)}" ${c === A.ch ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+      <select class="input" id="ach" aria-label="Channel" style="max-width:220px">${`<option value="">All channels</option>` + chans.map(c => `<option value="${esc(c)}" ${c === A.ch ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>${chX("ach", A.ch)}
       <select class="input" id="awho" aria-label="Person" style="max-width:240px">${`<option value="">Everyone</option>` + whos.map(w => `<option ${w === A.who ? "selected" : ""}>${esc(w)}</option>`).join("")}</select>
       ${A.q || A.who || A.ch ? `<button class="btn small" id="aClear">Clear filters</button>` : ""}
       <span class="spacer"></span><span class="count">${L.length} change${L.length === 1 ? "" : "s"}</span></div>${L.length ? html : `<div class="pad note">${A.q || A.who || A.ch ? "No changes match these filters." : "No changes yet."}</div>`}</div>`;
@@ -3123,7 +3240,7 @@ function renderCalendar() {
   const head = `<div class="cal-h"><h1 class="grot">${monthName}</h1>
     <button class="btn small" id="calPrev" aria-label="Previous month">‹</button><button class="btn small" id="calToday">Today</button><button class="btn small" id="calNext" aria-label="Next month">›</button>
     <span class="spacer" style="flex:1"></span>
-    <select class="input" id="calCh" aria-label="Channel" style="max-width:200px"><option value="">All channels</option>${chans.map(n => `<option ${n === c.ch ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
+    <select class="input" id="calCh" aria-label="Channel" style="max-width:200px"><option value="">All channels</option>${chans.map(n => `<option ${n === c.ch ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>${chX("calCh", c.ch)}
     <div class="sectsw" role="tablist" aria-label="Format">${[["all", "All"], ["long", "Long-form"], ["short", "Shorts"]].map(([k, l]) => `<button data-cf="${k}" class="${c.fmt === k ? "on" : ""}">${l}</button>`).join("")}</div></div>`;
   const sw = k => ({ due: "var(--longBg,#e0e7ff)", cut: "var(--cutBg)", appr: "var(--apprBg)", pub: "var(--greenBg)" })[k];
   const PILL = { due: "#6366f1", cut: "#c026d3", appr: "#0891b2", pub: "#059669", late: "#dc2626" };
@@ -3258,7 +3375,7 @@ function renderOverview() {
   const head = `<div class="cal-h"><h1 class="grot">${mName(M, true)}</h1>
     <button class="btn small" id="ovPrev" aria-label="Previous month">‹</button><button class="btn small" id="ovNow">This month</button><button class="btn small" id="ovNext" aria-label="Next month">›</button>
     <span class="note">Overview · admins only</span><span class="spacer" style="flex:1"></span>
-    <select class="input" id="ovCh" aria-label="Channel" style="max-width:200px"><option value="">All channels</option>${channelNames().map(n => `<option ${n === O.ch ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
+    <select class="input" id="ovCh" aria-label="Channel" style="max-width:200px"><option value="">All channels</option>${channelNames().map(n => `<option ${n === O.ch ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>${chX("ovCh", O.ch)}
     <div class="sectsw" role="tablist" aria-label="Format">${[["all", "All"], ["long", "Long-form"], ["short", "Shorts"]].map(([k, l]) => `<button data-of="${k}" class="${O.fmt === k ? "on" : ""}">${l}</button>`).join("")}</div></div>`;
   $("#view").innerHTML = head + kpis + drill + `<div class="two" style="margin-top:0">${table}${shoots}</div>`;
   const mv = n => { O.m = mk(O.m, n); O.drill = ""; renderOverview(); };
@@ -3274,6 +3391,13 @@ function renderOverview() {
   });
 }
 
+// Clear-channel × next to every channel filter (10 Dec 2026)
+const chX = (id, val) => val ? `<button type="button" class="chx" data-chx="${id}" aria-label="Clear channel filter" title="Show all channels">×</button>` : "";
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("[data-chx]"); if (!b) return;
+  const s = document.getElementById(b.dataset.chx); if (!s) return;
+  s.value = ""; s.dispatchEvent(new Event("change", { bubbles: true }));
+});
 let toastTimer;
 function toast(msg, bad) {
   let el = $(".toast"); if (!el) { el = document.createElement("div"); el.setAttribute("role", "status"); document.body.appendChild(el); }
